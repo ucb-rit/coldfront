@@ -98,7 +98,7 @@ class TestBaseExportData(TestBase):
         )
 
         allocation_object = get_accounting_allocation_objects(self.fc_project0)
-        for j, project_user in enumerate(project.projectuser_set.all()):
+        for project_user in project.projectuser_set.all():
             if project_user.role.name != "User":
                 continue
 
@@ -304,12 +304,10 @@ class TestNewClusterAccounts(TestBaseExportData):
         )
         output = self.convert_output(output, "json")
 
-        post_time = utc_now_offset_aware().replace(tzinfo=None, microsecond=999999)
         for index, item in enumerate(output):
             self.assertEqual(item["username"], f"user{index}")
-            date_created = datetime.datetime.strptime(item["date_created"], DATE_FORMAT)
-            # TODO: This comparison is flaky. Make it not so.
-            # self.assertTrue(self.pre_time <= date_created <= post_time)
+            # Raises if the date isn't in DATE_FORMAT.
+            datetime.datetime.strptime(item["date_created"], DATE_FORMAT)
 
         self.assertEqual(error, "")
 
@@ -346,14 +344,10 @@ class TestNewClusterAccounts(TestBaseExportData):
         output = self.convert_output(output, "json")
 
         # this should only output the cluster account creation for user1
-        post_time = utc_now_offset_aware().replace(tzinfo=None, microsecond=999999)
         self.assertEqual(len(output), 1)
         self.assertEqual(output[0]["username"], "user1")
-        date_created = datetime.datetime.strptime(
-            output[0]["date_created"], DATE_FORMAT
-        )
-        # TODO: This comparison is flaky. Make it not so.
-        # self.assertTrue(self.pre_time <= date_created <= post_time)
+        # Raises if the date isn't in DATE_FORMAT.
+        datetime.datetime.strptime(output[0]["date_created"], DATE_FORMAT)
 
         self.assertEqual(error, "")
 
@@ -366,15 +360,13 @@ class TestNewClusterAccounts(TestBaseExportData):
         )
         output = self.convert_output(output, "csv")
 
-        post_time = utc_now_offset_aware().replace(tzinfo=None, microsecond=999999)
         for index, item in enumerate(output):
             if index == 0:
                 self.assertEqual(item, ["username", "date_created"])
             else:
                 self.assertEqual(item[0], f"user{index - 1}")
-                date_created = datetime.datetime.strptime(item[1], DATE_FORMAT)
-                # TODO: This comparison is flaky. Make it not so.
-                # self.assertTrue(self.pre_time <= date_created <= post_time)
+                # Raises if the date isn't in DATE_FORMAT.
+                datetime.datetime.strptime(item[1], DATE_FORMAT)
 
             self.assertEqual(error, "")
 
@@ -410,15 +402,13 @@ class TestNewClusterAccounts(TestBaseExportData):
         )
         output = self.convert_output(output, "csv")
 
-        post_time = utc_now_offset_aware().replace(tzinfo=None, microsecond=999999)
         for index, item in enumerate(output):
             if index == 0:
                 self.assertEqual(item, ["username", "date_created"])
             else:
                 self.assertEqual(item[0], "user1")
-                date_created = datetime.datetime.strptime(item[1], DATE_FORMAT)
-                # TODO: This comparison is flaky. Make it not so.
-                # self.assertTrue(self.pre_time <= date_created <= post_time)
+                # Raises if the date isn't in DATE_FORMAT.
+                datetime.datetime.strptime(item[1], DATE_FORMAT)
 
         self.assertEqual(error, "")
 
@@ -558,14 +548,13 @@ class TestProjects(TestBase):
                 status=inactive_status,
             )
 
-        total_projects = Project.objects.all()
+        # Match the command, which orders projects by id.
+        total_projects = Project.objects.order_by("id")
         active_projects = total_projects.filter(status=active_status)
         fc_projects = total_projects.filter(name__istartswith="fc_")
 
-        fc_project_ids = list(map(lambda x: x[0], fc_projects.values_list("id")))
-        active_project_ids = list(
-            map(lambda x: x[0], active_projects.values_list("id"))
-        )
+        fc_project_ids = list(fc_projects.values_list("id", flat=True))
+        active_project_ids = list(active_projects.values_list("id", flat=True))
 
         pi_table = []
         for project in total_projects:
@@ -611,11 +600,11 @@ class TestProjects(TestBase):
 
         # convert created and modified fields to strings
         base_queryset = []
-        final_header = header + ["status", "pis", "manager"]
+        final_header = [*header, "status", "pis", "manager"]
         for project in query_set:
             project[1] = str(project[1])
             project[2] = str(project[2])
-            base_queryset.append(dict(zip(final_header, project)))
+            base_queryset.append(dict(zip(final_header, project, strict=True)))
 
         self.fc_queryset = [
             project for project in base_queryset if project["id"] in fc_project_ids
@@ -831,11 +820,11 @@ class TestNewProjectRequests(TestBase):
                 )
 
         vector_queryset = []
-        vector_requests = VectorProjectAllocationRequest.objects.all().values_list(
-            *vector_headers
-        )
+        vector_requests = VectorProjectAllocationRequest.objects.order_by(
+            "id"
+        ).values_list(*vector_headers)
         for project, project_status, requester, pi, request in zip(
-            projects, statuses, requesters, pis, vector_requests
+            projects, statuses, requesters, pis, vector_requests, strict=False
         ):
             request = list(request)
             request[1] = str(request[1])
@@ -845,11 +834,16 @@ class TestNewProjectRequests(TestBase):
             vector_queryset.append(request)
 
         savio_queryset = []
-        savio_requests = SavioProjectAllocationRequest.objects.all().values_list(
-            *savio_headers
-        )
+        savio_requests = SavioProjectAllocationRequest.objects.order_by(
+            "id"
+        ).values_list(*savio_headers)
         for project, project_status, requester, pi, request in zip(
-            projects[5:], statuses[5:], requesters[5:], pis[5:], savio_requests
+            projects[5:],
+            statuses[5:],
+            requesters[5:],
+            pis[5:],
+            savio_requests,
+            strict=True,
         ):
             request = list(request)
             request[1] = str(request[1])
@@ -865,12 +859,17 @@ class TestNewProjectRequests(TestBase):
 
         savio_newqueryset = []
         savio_newrequests = (
-            SavioProjectAllocationRequest.objects.all()
+            SavioProjectAllocationRequest.objects.order_by("id")
             .filter(created__gte=date)
             .values_list(*savio_headers)
         )
         for project, project_status, requester, pi, request in zip(
-            projects[5:], statuses[5:], requesters[5:], pis[5:], savio_newrequests
+            projects[5:],
+            statuses[5:],
+            requesters[5:],
+            pis[5:],
+            savio_newrequests,
+            strict=False,
         ):
             request = list(request)
             request[1] = str(request[1])
@@ -882,15 +881,15 @@ class TestNewProjectRequests(TestBase):
         savio_headers.extend(additional_headers)
         vector_headers.extend(additional_headers)
 
-        self.savio_newqueryset = list(
-            map(lambda r: dict(zip(savio_headers, r)), savio_newqueryset)
-        )
-        self.savio_queryset = list(
-            map(lambda r: dict(zip(savio_headers, r)), savio_queryset)
-        )
-        self.vector_queryset = list(
-            map(lambda r: dict(zip(vector_headers, r)), vector_queryset)
-        )
+        self.savio_newqueryset = [
+            dict(zip(savio_headers, r, strict=True)) for r in savio_newqueryset
+        ]
+        self.savio_queryset = [
+            dict(zip(savio_headers, r, strict=True)) for r in savio_queryset
+        ]
+        self.vector_queryset = [
+            dict(zip(vector_headers, r, strict=True)) for r in vector_queryset
+        ]
 
     @enable_deployment("BRC")
     def test_savio(self):
@@ -1052,9 +1051,11 @@ class TestNewProjectSurveyResponses(TestBase):
                 name=f"{project_prefix}test_project{index}", status=project_status
             )
 
+            # Unique per request, so the tests check each survey is exported
+            # with its own project.
             survey_answers = {
-                "scope_and_intent": "sample scope",
-                "computational_aspects": "sample aspects",
+                "scope_and_intent": f"sample scope {index}",
+                "computational_aspects": f"sample aspects {index}",
             }
 
             kwargs = {
@@ -1345,6 +1346,41 @@ class TestRenewalSurveyResponses(TestBase):
         err.seek(0)
         self.assertEqual(err.read(), "")
 
+    @enable_deployment("BRC")
+    def test_get_renewal_survey_responses_skips_empty_surveys(self):
+        """Test that requests without survey answers are skipped, and that
+        skipping one does not pair later surveys with the wrong request."""
+        # Empty the earliest request's survey, so it precedes the others.
+        empty_fixture = min(self.fixtures, key=lambda fixture: fixture.pk)
+        empty_fixture.renewal_survey_answers = {}
+        empty_fixture.save()
+        expected_by_name = {
+            fixture.pre_project.name: fixture
+            for fixture in self.fixtures
+            if fixture.pk != empty_fixture.pk
+        }
+
+        out, err = StringIO(""), StringIO("")
+        call_command(
+            "export_data",
+            "renewal_survey_responses",
+            "--format=json",
+            "--allocation_period=Allowance Year 2024 - 2025",
+            stdout=out,
+            stderr=err,
+        )
+        sys.stdout = sys.__stdout__
+        out.seek(0)
+        output = json.loads(out.read())
+
+        self.assertEqual(len(output), len(expected_by_name))
+        for item in output:
+            fixture = expected_by_name[item["project_name"]]
+            self.assertEqual(
+                item["renewal_survey_responses"],
+                self.swap_form_answer_id_for_text(fixture.renewal_survey_answers),
+            )
+
     @staticmethod
     def swap_form_answer_id_for_text(survey):
         """
@@ -1363,9 +1399,7 @@ class TestRenewalSurveyResponses(TestBase):
             # Only ChoiceField or MultipleChoiceField
             # (in this specific survey form) have choices
             if isinstance(v, (forms.MultipleChoiceField, forms.ChoiceField)):
-                multiple_choice_fields[k] = {
-                    _k: _v for _k, _v in form.fields[k].choices
-                }
+                multiple_choice_fields[k] = dict(form.fields[k].choices)
         for question, answer in survey.items():
             if question in multiple_choice_fields.keys():
                 sub_map = multiple_choice_fields[question]
