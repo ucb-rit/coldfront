@@ -45,9 +45,9 @@ class Command(BaseCommand):
             self.allowance_prefixes.append(
                 self.computing_allowance_interface.code_from_name(allowance.name)
             )
-        self.allocation_periods = [
-            period for period in AllocationPeriod.objects.values_list("name", flat=True)
-        ]
+        self.allocation_periods = list(
+            AllocationPeriod.objects.values_list("name", flat=True)
+        )
 
     def add_arguments(self, parser):
         """Define subcommands with different functions."""
@@ -375,10 +375,8 @@ class Command(BaseCommand):
             authoritative_department_strs, non_authoritative_department_strs = (
                 get_departments_for_user(_user, strs_only=True)
             )
-            authoritative_str = ";".join([s for s in authoritative_department_strs])
-            non_authoritative_str = ";".join(
-                [s for s in non_authoritative_department_strs]
-            )
+            authoritative_str = ";".join(authoritative_department_strs)
+            non_authoritative_str = ";".join(non_authoritative_department_strs)
             return [authoritative_str, non_authoritative_str]
 
         _format = kwargs["format"]
@@ -416,7 +414,7 @@ class Command(BaseCommand):
         elif _format == "json":
             json_objects = []
             for user_data in all_user_data:
-                json_objects.append(dict(zip(fields, user_data)))
+                json_objects.append(dict(zip(fields, user_data, strict=True)))
             self.to_json(
                 json_objects,
                 output=kwargs.get("stdout", stdout),
@@ -489,7 +487,7 @@ class Command(BaseCommand):
             query_set = []
 
             for project in query_set_:
-                project = dict(zip(header, project))
+                project = dict(zip(header, project, strict=True))
                 query_set.append(project)
 
             self.to_json(
@@ -520,6 +518,10 @@ class Command(BaseCommand):
             requests = VectorProjectAllocationRequest.objects.all()
             header = ["id", "created", "modified", "state"]
 
+        # Order explicitly: the per-request columns below and the
+        # values_list() rows come from separate queries and are zipped.
+        requests = requests.order_by("id")
+
         if date:
             date = display_time_zone_date_to_utc_datetime(date)
             requests = requests.filter(created__gte=date)
@@ -547,7 +549,7 @@ class Command(BaseCommand):
         query_set = []
         requests = requests.values_list(*header)
         for project, status, requester, pi, request in zip(
-            projects, statuses, requesters, pis, requests
+            projects, statuses, requesters, pis, requests, strict=True
         ):
             request = list(request)
             request[1] = str(request[1])
@@ -557,7 +559,7 @@ class Command(BaseCommand):
             query_set.append(request)
 
         headers = header + additional_headers
-        query_set = list(map(lambda query: dict(zip(headers, query)), query_set))
+        query_set = [dict(zip(headers, query, strict=True)) for query in query_set]
 
         if format == "csv":
             query_set_ = [query.values() for query in query_set]
@@ -586,19 +588,21 @@ class Command(BaseCommand):
                 project__name__istartswith=allowance_type
             )
 
-        _surveys = list(allocation_requests.values_list("survey_answers", flat=True))
-        projects = Project.objects.filter(
-            pk__in=allocation_requests.values_list("project", flat=True)
+        # Build each row from its own request, so a survey is always paired
+        # with its project (one row per request).
+        allocation_requests = allocation_requests.select_related("project").order_by(
+            "id"
         )
         surveys = []
 
         if format == "csv":
-            for project, survey in zip(projects, _surveys):
+            for allocation_request in allocation_requests:
+                project = allocation_request.project
                 surveys.append(
                     {
                         "project_name": project.name,
                         "project_title": project.title,
-                        **survey,
+                        **allocation_request.survey_answers,
                     }
                 )
 
@@ -614,12 +618,13 @@ class Command(BaseCommand):
                 kwargs.get("stderr", stderr).write(str(e))
 
         elif format == "json":
-            for project, survey in zip(projects, _surveys):
+            for allocation_request in allocation_requests:
+                project = allocation_request.project
                 surveys.append(
                     {
                         "project_name": project.name,
                         "project_title": project.title,
-                        "new_project_survey_responses": survey,
+                        "new_project_survey_responses": allocation_request.survey_answers,
                     }
                 )
 
@@ -672,18 +677,18 @@ class Command(BaseCommand):
                 allocation_period__name=allocation_period
             )
 
-        _surveys = list(
-            allocation_requests.values_list("renewal_survey_answers", flat=True)
-        )
-        _surveys = [i for i in _surveys if i != {}]
-        if len(_surveys) == 0:
+        # Build each row from its own request, skipping requests without
+        # survey answers, so a survey is always paired with its request.
+        allocation_requests = [
+            allocation_request
+            for allocation_request in allocation_requests.select_related(
+                "post_project", "pi"
+            ).order_by("id")
+            if allocation_request.renewal_survey_answers != {}
+        ]
+        if not allocation_requests:
             raise Exception(
                 "There are no valid renewal requests in the specified allocation period."
-            )
-
-        if {} in _surveys:
-            raise Exception(
-                "This allocation period does not have an associated survey."
             )
         surveys = []
         # Create dict of multiple choice fields to replace field IDs with text. ID : text
@@ -694,13 +699,15 @@ class Command(BaseCommand):
             if (isinstance(v, forms.MultipleChoiceField)) or (
                 isinstance(v, forms.ChoiceField)
             ):
-                multiple_choice_fields[k] = {
-                    _k: _v for _k, _v in form.fields[k].choices
-                }
+                multiple_choice_fields[k] = dict(form.fields[k].choices)
 
         if format == "csv":
-            for allocation_request, survey in zip(allocation_requests, _surveys):
-                survey = _swap_form_answer_id_for_text(survey, multiple_choice_fields)
+            for allocation_request in allocation_requests:
+                # Copy: the helper rewrites the dict's keys in place.
+                survey = _swap_form_answer_id_for_text(
+                    dict(allocation_request.renewal_survey_answers),
+                    multiple_choice_fields,
+                )
                 surveys.append(
                     {
                         "project_name": allocation_request.post_project.name,
@@ -730,8 +737,12 @@ class Command(BaseCommand):
                 kwargs.get("stderr", stderr).write(str(e))
 
         elif format == "json":
-            for allocation_request, survey in zip(allocation_requests, _surveys):
-                survey = _swap_form_answer_id_for_text(survey, multiple_choice_fields)
+            for allocation_request in allocation_requests:
+                # Copy: the helper rewrites the dict's keys in place.
+                survey = _swap_form_answer_id_for_text(
+                    dict(allocation_request.renewal_survey_answers),
+                    multiple_choice_fields,
+                )
                 surveys.append(
                     {
                         "project_name": allocation_request.post_project.name,
@@ -807,4 +818,4 @@ def valid_date(s):
         return datetime.datetime.strptime(s, "%m-%d-%Y")
     except ValueError:
         msg = f'{s} is not a valid date. Must take the form of "MM-DD-YYYY".'
-        raise CommandError(msg)
+        raise CommandError(msg) from None
