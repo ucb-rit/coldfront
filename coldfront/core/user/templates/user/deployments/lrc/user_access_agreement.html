@@ -1,4 +1,5 @@
 {% extends "common/base.html" %}
+{% load common_tags %}
 {% load crispy_forms_tags %}
 {% load static %}
 
@@ -7,6 +8,7 @@ User Access Agreement
 {% endblock %}
 
 {% block content %}
+{% settings_value 'CENTER_HELP_EMAIL' as help_email %}
 <script>
     $("#navbar-main > ul > li.active").removeClass("active");
     $("#navbar-user").addClass("active");
@@ -29,10 +31,10 @@ User Access Agreement
                 Everyone requesting access to a cluster or a resource managed by the Berkeley Lab, IT Division, HPCS group has to review and sign this Access Agreement form before they obtain their credentials to the resource.
               </p>
               <p>
-                Answer the questions on the top, read all policies, click accept at the bottom of the page and submit.
+                Read all policies below, answer the questions at the bottom of the page, check Acknowledge &amp; Sign, and submit.
               </p>
               <p>
-                Email us at <a href="">hpcshelp@lbl.gov</a> if you have any questions or concerns.
+                Email us at <a href="mailto:{{ help_email }}">{{ help_email }}</a> if you have any questions or concerns.
               </p>
             </td>
           </tr>
@@ -180,6 +182,25 @@ User Access Agreement
             <td>
               <p>
                 To maintain your Lawrencium user account, you must have a valid PID. If your PID becomes invalid or you lose access to projects, for example, if you leave the last project or a PI removes you from it, your account will be temporarily blocked from logging into the cluster until a valid PID is supplied.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Account Charges</th>
+            <td>
+              <p>
+                Each Lawrencium user account is charged a monthly fee of $25 (recharge code LRCACT) for account maintenance and home directory backups. The fee is charged every month the account exists, whether or not you run jobs, and regardless of project type. It is billed to the PID assigned when your account was created, which is usually the PID of the first project you joined. To change this PID, email <a href="mailto:{{ help_email }}">{{ help_email }}</a>.
+              </p>
+              <p>
+                Jobs run under a Recharge (ac_*) project are also charged for compute time (recharge code LRCCPU) at $0.01 per Service Unit. The number of Service Units a job uses depends on the partition. Jobs run under a PI Computing Allowance (pc_*) or Condo (lr_*) project are not charged for compute.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Account Closure</th>
+            <td>
+              <p>
+                Your account is not closed automatically when you leave the Lab or are removed from your last project, and the monthly fee continues until it is closed. Being blocked from logging in (see Valid Project ID) does not close your account. To close it, the PI, a project manager, or the account holder must submit an account closure request to <a href="mailto:{{ help_email }}">{{ help_email }}</a>.
               </p>
             </td>
           </tr>

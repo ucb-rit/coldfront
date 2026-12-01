@@ -217,11 +217,71 @@ class UserAccessAgreementForm(forms.Form):
         ("48", "48"),
     ]
 
+    ACCOUNT_FEE_WITHOUT_JOBS_CHOICES = [
+        (
+            "charged_only_when_running_jobs",
+            "No, the fee is charged only in months when I run jobs",
+        ),
+        (
+            "charged_while_account_exists",
+            "Yes, it is charged as long as my user account and home directory exist",
+        ),
+        (
+            "charged_only_for_recharge_projects",
+            "Only if I belong to a Recharge (ac_*) project",
+        ),
+    ]
+
+    ACCOUNT_FEE_END_CHOICES = [
+        (
+            "stops_automatically",
+            "Automatically, on my last day or when I am removed",
+        ),
+        (
+            "stops_after_closure_request",
+            "Only after an account closure request is submitted and the "
+            "account is closed",
+        ),
+        (
+            "stops_after_inactivity",
+            "After 90 days of inactivity",
+        ),
+    ]
+
+    # Quiz fields shown only when the given deployment flag is enabled.
+    QUIZ_FIELDS_BY_FLAG = {
+        "BRC_ONLY": ("pop_quiz_answer",),
+        "LRC_ONLY": (
+            "account_fee_without_jobs_answer",
+            "account_fee_end_answer",
+        ),
+    }
+
     pop_quiz_answer = forms.ChoiceField(
         choices=POP_QUIZ_CHOICES,
         label=(
             "You run a job that uses 2 of the 24 cores of a savio2 node, for "
             "1 hour. How many SUs have you used?"
+        ),
+        required=True,
+        widget=forms.RadioSelect(),
+    )
+
+    account_fee_without_jobs_answer = forms.ChoiceField(
+        choices=ACCOUNT_FEE_WITHOUT_JOBS_CHOICES,
+        label=(
+            "You haven't run any jobs on Lawrencium in several months. Is the "
+            "monthly account fee still charged?"
+        ),
+        required=True,
+        widget=forms.RadioSelect(),
+    )
+
+    account_fee_end_answer = forms.ChoiceField(
+        choices=ACCOUNT_FEE_END_CHOICES,
+        label=(
+            "You leave the Lab, or your PI removes you from your last project. "
+            "When does the account fee stop?"
         ),
         required=True,
         widget=forms.RadioSelect(),
@@ -235,13 +295,17 @@ class UserAccessAgreementForm(forms.Form):
         model = UserProfile
         fields = (
             "pop_quiz_answer",
+            "account_fee_without_jobs_answer",
+            "account_fee_end_answer",
             "acknowledgement",
         )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if not flag_enabled("BRC_ONLY"):
-            self.fields.pop("pop_quiz_answer")
+        for flag_name, field_names in self.QUIZ_FIELDS_BY_FLAG.items():
+            if not flag_enabled(flag_name):
+                for field_name in field_names:
+                    self.fields.pop(field_name)
         self.set_acknowledgement_help_text()
 
     def clean_pop_quiz_answer(self):
@@ -249,6 +313,18 @@ class UserAccessAgreementForm(forms.Form):
         if pop_quiz_answer != 24:
             raise forms.ValidationError("Incorrect answer.")
         return pop_quiz_answer
+
+    def clean_account_fee_without_jobs_answer(self):
+        answer = self.cleaned_data["account_fee_without_jobs_answer"]
+        if answer != "charged_while_account_exists":
+            raise forms.ValidationError("Incorrect answer.")
+        return answer
+
+    def clean_account_fee_end_answer(self):
+        answer = self.cleaned_data["account_fee_end_answer"]
+        if answer != "stops_after_closure_request":
+            raise forms.ValidationError("Incorrect answer.")
+        return answer
 
     def set_acknowledgement_help_text(self):
         field = self.fields["acknowledgement"]
