@@ -10,6 +10,7 @@ from coldfront.core.allocation.models import (
     AllocationAttributeType,
 )
 from coldfront.core.billing.models import BillingActivity, BillingProject
+from coldfront.core.project.models import ProjectUser, ProjectUserRoleChoice
 from coldfront.core.user.models import UserProfile
 from coldfront.core.utils.tests.test_base import (
     LRCTestBase,
@@ -55,6 +56,61 @@ class TestBRCProjectAddUsersView(TestProjectAddUsersViewMixin, TestBase):
     def setUp(self):
         """Set up test data."""
         super().setUp()
+
+    @enable_deployment("BRC")
+    def test_full_name_required(self):
+        """Test that a User who has not set both a first and last name
+        cannot be selected in search results or added to the Project."""
+        self.user.last_name = ""
+        self.user.save()
+
+        self.client.login(username=self.pi.username, password=self.password)
+        search_data = {"q": self.user.username, "search_by": "username_only"}
+
+        # The User should be listed, but not be selectable.
+        url = reverse(
+            "project-add-users-search-results", kwargs={"pk": self.project0.pk}
+        )
+        response = self.client.post(url, search_data)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertContains(response, self.user.username)
+        self.assertNotContains(response, 'name="userform-0-selected"')
+        self.assertContains(response, "Missing")
+
+        # A POST selecting the User anyway should not add them.
+        role = ProjectUserRoleChoice.objects.get(name="User")
+        data = {
+            **search_data,
+            "userform-TOTAL_FORMS": "1",
+            "userform-INITIAL_FORMS": "1",
+            "userform-MIN_NUM_FORMS": "0",
+            "userform-MAX_NUM_FORMS": "1",
+            "userform-0-selected": "on",
+            "userform-0-role": str(role.pk),
+        }
+        response = self.client.post(self.add_users_url(self.project0), data)
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(
+            ProjectUser.objects.filter(user=self.user, project=self.project0).exists()
+        )
+        messages = self.get_message_strings(response)
+        self.assertTrue(
+            any(
+                "has not set their first and last name" in m and self.user.username in m
+                for m in messages
+            )
+        )
+
+        # Once the name is set, the same POST should add them.
+        self.user.last_name = "User"
+        self.user.save()
+        response = self.client.post(self.add_users_url(self.project0), data)
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertTrue(
+            ProjectUser.objects.filter(
+                user=self.user, project=self.project0, status__name="Active"
+            ).exists()
+        )
 
     # TODO
 

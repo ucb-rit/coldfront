@@ -81,7 +81,11 @@ from coldfront.core.resource.utils_.allowance_utils.interface import (
     get_computing_allowance_interface,
 )
 from coldfront.core.user.forms import UserSearchForm
-from coldfront.core.user.utils import CombinedUserSearch, access_agreement_signed
+from coldfront.core.user.utils import (
+    CombinedUserSearch,
+    access_agreement_signed,
+    has_full_name,
+)
 from coldfront.core.utils.common import get_domain_url, import_from_settings
 from coldfront.core.utils.email.email_strategy import EnqueueEmailStrategy
 from coldfront.core.utils.mail import send_email, send_email_template
@@ -590,6 +594,7 @@ class ProjectListView(LoginRequiredMixin, ListView):
         )
 
         context["user_agreement_signed"] = access_agreement_signed(self.request.user)
+        context["user_has_full_name"] = has_full_name(self.request.user)
 
         from coldfront.core.allocation.utils_.accounting_utils.services import (
             ServiceUnitsUsageService,
@@ -1023,9 +1028,11 @@ class ProjectAddUsersSearchResultsView(
                 username__in=[form._username for form in formset]
             )
             for form in formset:
-                # disable user matches with unsigned signed user agreement
-                if not access_agreement_signed(
-                    match_users.get(username=form._username)
+                # Disable user matches who have not signed the user access
+                # agreement or set their first and last name.
+                match_user = match_users.get(username=form._username)
+                if not access_agreement_signed(match_user) or not has_full_name(
+                    match_user
                 ):
                     form.fields.pop("selected")
 
@@ -1342,6 +1349,15 @@ class ProjectAddUsersView(LoginRequiredMixin, UserPassesTestMixin, View):
         if user_form_data["user_access_agreement"] == "Unsigned":
             message = (
                 f"User {username} has not signed the User Access Agreement. "
+                f"Please ensure that the User has done so first."
+            )
+            messages.error(request, message)
+            return False
+
+        # A user who has not set their first and last name cannot be added.
+        if not has_full_name(User.objects.get(username=username)):
+            message = (
+                f"User {username} has not set their first and last name. "
                 f"Please ensure that the User has done so first."
             )
             messages.error(request, message)

@@ -1,4 +1,5 @@
 from copy import deepcopy
+from http import HTTPStatus
 
 from django.conf import settings
 from django.test import override_settings
@@ -62,3 +63,17 @@ class TestProjectRequestSavioLanding(TestBase):
             url = self.view_url()
             response = self.client.get(url)
             self.assertNotContains(response, alert_text)
+
+    def test_full_name_required(self):
+        """Test that a User who has not set both a first and last name
+        cannot access the landing view or the request wizard."""
+        self.user.last_name = ""
+        self.user.save()
+
+        for url in (self.view_url(), reverse("new-project-request")):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+            messages = self.get_message_strings(response)
+            self.assertTrue(
+                any("first and last name" in m and "create" in m for m in messages)
+            )
