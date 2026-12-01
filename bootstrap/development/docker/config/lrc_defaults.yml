@@ -30,7 +30,7 @@ program_name_short: LRC
 primary_cluster_name: Lawrencium
 center_user_guide: https://scienceit-docs.lbl.gov/hpc/
 center_login_guide: https://scienceit-docs.lbl.gov/hpc/accounts/loggingin/
-center_help_email: hpcshelp@lbl.gov
+center_help_email: scienceithelp@lbl.gov
 
 email_subject_prefix: "[MyLRC-User-Portal]"
 

@@ -35,7 +35,7 @@ def get_icon(expand_accordion):
 
 @register.filter
 def convert_boolean_to_icon(boolean):
-    if boolean == False:
+    if boolean is False:
         return mark_safe(
             '<span class="badge badge-success"><i class="fas fa-check"></i></span>'
         )
@@ -65,6 +65,13 @@ def convert_status_to_icon(project):
         return mark_safe(
             '<h4><span class="badge badge-success"><i class="fas fa-check-circle"></i></span></h4>'
         )
+
+
+@register.filter
+def is_blank(value):
+    """Return whether the given value is None, empty, or only
+    whitespace, matching how has_full_name treats names."""
+    return not str(value or "").strip()
 
 
 @register.filter("get_value_from_dict")

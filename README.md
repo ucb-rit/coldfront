@@ -29,6 +29,27 @@ The portal is implemented on top of a fork of [ColdFront](https://coldfront.read
    - [Docker](bootstrap/development/docker/README.md) (Recommended)
    - [Vagrant VM on VirtualBox](bootstrap/development/docs/vagrant-vm-README.md)
 
+## Testing
+
+All tests run under pytest. Django `TestCase` tests are marked `acceptance` automatically; newer tests are marked `unit` or `component`. In the development environment:
+
+```bash
+pytest -m unit                  # fast; no database
+pytest -m component             # uses the test database
+pytest coldfront/core/project   # everything under a path, including slow acceptance tests
+```
+
+CI splits the suite into groups balanced by test duration (pytest-split), using the committed `.test_durations` file. Tests missing from that file are assigned the average duration, so balance drifts as tests are added.
+
+**Refresh `.test_durations`** when the `test (n/3)` job times in a CI run differ by more than a minute or so, or at least every few months:
+
+1. Download the `test-durations-1`, `-2`, and `-3` artifacts from a recent green run on `develop`.
+2. Merge them and commit the result:
+
+   ```bash
+   jq -s -S --indent 4 add test-durations-*/.test_durations > .test_durations
+   ```
+
 ## Documentation
 
 Documentation resides in a separate repository. Please request access.

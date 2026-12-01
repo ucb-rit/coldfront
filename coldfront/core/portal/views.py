@@ -25,6 +25,7 @@ from coldfront.core.project.models import (
     ProjectUserJoinRequest,
     ProjectUserRemovalRequest,
 )
+from coldfront.core.user.utils import has_full_name
 
 # from coldfront.core.publication.models import Publication
 # from coldfront.core.research_output.models import ResearchOutput
@@ -126,6 +127,8 @@ def home(request):
             .count()
         )
         context["num_join_requests"] = num_join_requests
+
+        context["user_has_full_name"] = has_full_name(request.user)
 
         context["pending_removal_request_projects"] = [
             removal_request.project_user.project.name
