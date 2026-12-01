@@ -31,6 +31,7 @@ from coldfront.core.project.utils_.new_project_user_utils import (
     NewProjectUserRunnerFactory,
     NewProjectUserSource,
 )
+from coldfront.core.user.utils import has_full_name
 from coldfront.core.utils.email.email_strategy import EnqueueEmailStrategy
 
 logger = logging.getLogger(__name__)
@@ -130,6 +131,7 @@ class ProjectReviewJoinRequestsView(
 
         num_reviews = 0
         failed_usernames = []
+        missing_name_usernames = []
         for form in formset:
             user_form_data = form.cleaned_data
             if not user_form_data["selected"]:
@@ -137,6 +139,11 @@ class ProjectReviewJoinRequestsView(
             num_reviews += 1
             username = user_form_data.get("username")
             user_obj = User.objects.get(username=username)
+            # A user who has not set their first and last name cannot be
+            # approved.
+            if decision == "approve" and not has_full_name(user_obj):
+                missing_name_usernames.append(username)
+                continue
             project_user_obj = self.project_obj.projectuser_set.get(user=user_obj)
             try:
                 self._process_project_user_request(
@@ -147,18 +154,28 @@ class ProjectReviewJoinRequestsView(
                 failed_usernames.append(username)
 
         num_failures = len(failed_usernames)
-        num_successes = num_reviews - num_failures
+        num_missing_names = len(missing_name_usernames)
+        num_successes = num_reviews - num_failures - num_missing_names
 
         message = (
             f"{message_verb} {num_successes}/{num_reviews} user requests to "
             f"join the project. {settings.PROGRAM_NAME_SHORT} staff have been "
             f"notified to set up cluster access for each approved request."
         )
-        if num_failures > 0:
+        if num_failures > 0 or num_missing_names > 0:
             messages.warning(request, message)
-            failed_usernames_str = ", ".join(failed_usernames)
-            message = f"Failed to process requests by: {failed_usernames_str}."
-            messages.error(request, message)
+            if num_failures > 0:
+                failed_usernames_str = ", ".join(failed_usernames)
+                message = f"Failed to process requests by: {failed_usernames_str}."
+                messages.error(request, message)
+            if num_missing_names > 0:
+                missing_name_usernames_str = ", ".join(missing_name_usernames)
+                message = (
+                    f"Could not approve requests by users who have not set "
+                    f"their first and last name: {missing_name_usernames_str}. "
+                    f"Please ensure that they have done so first."
+                )
+                messages.error(request, message)
         else:
             messages.success(request, message)
 
@@ -324,7 +341,7 @@ class ProjectJoinRequestListView(LoginRequiredMixin, UserPassesTestMixin, ListVi
         if order_by:
             direction = self.request.GET.get("direction")
             filter_parameters_with_order_by = (
-                filter_parameters + "order_by=%s&direction=%s&" % (order_by, direction)
+                filter_parameters + f"order_by={order_by}&direction={direction}&"
             )
         else:
             filter_parameters_with_order_by = filter_parameters

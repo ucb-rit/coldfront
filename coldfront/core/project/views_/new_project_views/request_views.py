@@ -58,7 +58,11 @@ from coldfront.core.resource.utils_.allowance_utils.interface import (
     get_computing_allowance_interface,
 )
 from coldfront.core.user.models import UserProfile
-from coldfront.core.user.utils import access_agreement_signed
+from coldfront.core.user.utils import (
+    access_agreement_signed,
+    full_name_missing_message,
+    has_full_name,
+)
 from coldfront.core.utils.common import (
     session_wizard_all_form_data,
     utc_now_offset_aware,
@@ -80,7 +84,7 @@ class ProjectRequestView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
         messages.error(self.request, message)
 
     def get(self, request, *args, **kwargs):
-        context = dict()
+        context = {}
         return render(request, self.template_name, context)
 
 
@@ -97,13 +101,18 @@ class NewProjectRequestLandingView(
     def test_func(self):
         if self.request.user.is_superuser:
             return True
-        if access_agreement_signed(self.request.user):
-            return True
-        message = (
-            "You must sign the User Access Agreement before you can create a "
-            "new project."
-        )
-        messages.error(self.request, message)
+        if not access_agreement_signed(self.request.user):
+            message = (
+                "You must sign the User Access Agreement before you can create a "
+                "new project."
+            )
+            messages.error(self.request, message)
+            return False
+        if not has_full_name(self.request.user):
+            message = full_name_missing_message("create a new project")
+            messages.error(self.request, message)
+            return False
+        return True
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -188,13 +197,18 @@ class SavioProjectRequestWizard(
         if self.request.user.is_superuser:
             return True
         signed_date = self.request.user.userprofile.access_agreement_signed_date
-        if signed_date is not None:
-            return True
-        message = (
-            "You must sign the User Access Agreement before you can create a "
-            "new project."
-        )
-        messages.error(self.request, message)
+        if signed_date is None:
+            message = (
+                "You must sign the User Access Agreement before you can create a "
+                "new project."
+            )
+            messages.error(self.request, message)
+            return False
+        if not has_full_name(self.request.user):
+            message = full_name_missing_message("create a new project")
+            messages.error(self.request, message)
+            return False
+        return True
 
     def get_cleaned_data_for_step(self, step):
         """Return cleaned data for the given step, caching successful results.

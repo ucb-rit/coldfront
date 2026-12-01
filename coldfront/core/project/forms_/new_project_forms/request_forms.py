@@ -283,9 +283,14 @@ class SavioProjectExistingPIForm(forms.Form):
 
     def exclude_pi_choices(self):
         """Exclude certain Users from being displayed as PI options."""
-        # Exclude any user that does not have an email address or is inactive.
+        # Exclude any user that does not have an email address, is inactive,
+        # or has not set both a first and last name.
         self.fields["PI"].queryset = User.objects.exclude(
-            Q(email__isnull=True) | Q(email__exact="") | Q(is_active=False)
+            Q(email__isnull=True)
+            | Q(email__exact="")
+            | Q(is_active=False)
+            | Q(first_name__regex=r"^\s*$")
+            | Q(last_name__regex=r"^\s*$")
         )
         # Share the per-request cache with PIChoiceField.to_python() so that
         # repeated re-validations within the same request (driven by

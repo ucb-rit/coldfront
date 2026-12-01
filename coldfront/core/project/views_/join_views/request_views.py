@@ -27,6 +27,7 @@ from coldfront.core.project.utils import (
     send_project_join_notification_email,
 )
 from coldfront.core.project.views import ProjectListView
+from coldfront.core.user.utils import full_name_missing_message, has_full_name
 from coldfront.core.user.utils_.host_user_utils import is_lbl_employee, needs_host
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,10 @@ class ProjectJoinView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                 self.request,
                 "You must sign the User Access Agreement before you can join a project.",
             )
+            return False
+
+        if not has_full_name(self.request.user):
+            messages.error(self.request, full_name_missing_message("join a project"))
             return False
 
         active_project_status = ProjectStatusChoice.objects.get(name="Active")
@@ -190,6 +195,9 @@ class ProjectJoinListView(ProjectListView, UserPassesTestMixin):
             )
             messages.error(self.request, message)
             return False
+        if not has_full_name(user):
+            messages.error(self.request, full_name_missing_message("join a project"))
+            return False
         return True
 
     def get_queryset(self):
@@ -301,15 +309,13 @@ class ProjectJoinListView(ProjectListView, UserPassesTestMixin):
             )
             .values_list("project__name", flat=True)
         )
-        pending_removal_requests = set(
-            [
-                removal_request.project_user.project.name
-                for removal_request in ProjectUserRemovalRequest.objects.filter(
-                    Q(project_user__user__username=user_obj.username)
-                    & Q(status__name="Pending")
-                )
-            ]
-        )
+        pending_removal_requests = {
+            removal_request.project_user.project.name
+            for removal_request in ProjectUserRemovalRequest.objects.filter(
+                Q(project_user__user__username=user_obj.username)
+                & Q(status__name="Pending")
+            )
+        }
 
         not_joinable = set.union(
             already_pending_or_active,

@@ -44,7 +44,7 @@ class TestSavioProjectExistingPIForm(TestBase):
         allocation_period = get_current_allowance_year_period()
 
         # Create a new project request.
-        new_project, new_project_request = create_project_and_request(
+        _new_project, new_project_request = create_project_and_request(
             "fc_new_project",
             "Denied",
             computing_allowance,
@@ -137,6 +137,38 @@ class TestSavioProjectExistingPIForm(TestBase):
         self.assertIn(self.user, pi_field_queryset)
 
     @enable_deployment("BRC")
+    def test_users_without_full_name_not_selectable(self):
+        """Test that Users who have not set both a first and last name
+        may not be selected in the 'PI' field."""
+        allocation_period = get_current_allowance_year_period()
+
+        kwargs = {
+            "computing_allowance": self.fca_computing_allowance,
+            "allocation_period": allocation_period,
+        }
+
+        # The PI should not be selectable.
+        for first_name, last_name in [("", "User"), ("Test", " \t"), ("", "")]:
+            self.user.first_name = first_name
+            self.user.last_name = last_name
+            self.user.save()
+            form = SavioProjectExistingPIForm(**kwargs)
+            pi_field_queryset = form.fields["PI"].queryset
+            self.assertNotIn(self.user, pi_field_queryset)
+            # Submitting the User anyway should fail validation.
+            form = SavioProjectExistingPIForm(data={"PI": self.user.pk}, **kwargs)
+            self.assertFalse(form.is_valid())
+            self.assertIn("PI", form.errors)
+
+        # The PI should be selectable.
+        self.user.first_name = "Test"
+        self.user.last_name = "User"
+        self.user.save()
+        form = SavioProjectExistingPIForm(**kwargs)
+        pi_field_queryset = form.fields["PI"].queryset
+        self.assertIn(self.user, pi_field_queryset)
+
+    @enable_deployment("BRC")
     def test_pis_with_inactive_fc_projects_disabled(self):
         """Test that PIs of Projects with the 'Inactive' status are
         disabled in the 'PI' field."""
@@ -175,7 +207,7 @@ class TestSavioProjectExistingPIForm(TestBase):
         computing_allowance = self.get_predominant_computing_allowance()
         allocation_period = get_current_allowance_year_period()
         # Create a new project request.
-        new_project, new_project_request = create_project_and_request(
+        _new_project, new_project_request = create_project_and_request(
             "fc_new_project",
             "Denied",
             computing_allowance,

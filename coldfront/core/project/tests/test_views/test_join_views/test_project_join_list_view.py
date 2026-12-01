@@ -1,3 +1,4 @@
+from http import HTTPStatus
 from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
@@ -40,6 +41,18 @@ class TestProjectJoinListView(TestBase):
         for i in range(1, len(statuses)):
             self.assertNotContains(response, f"{statuses[i].lower()}_project")
 
+    def test_full_name_required(self):
+        """Test that a User who has not set both a first and last name
+        cannot list Projects to join."""
+        self.user.last_name = ""
+        self.user.save()
+
+        response = self.client.get(self.project_join_list_url())
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+        messages = self.get_message_strings(response)
+        self.assertTrue(any("first and last name" in m for m in messages))
+
     def create_join_request(self, user, project, host_user=None):
         """Creates a join request for a certain project. Returns the response"""
 
@@ -66,7 +79,7 @@ class TestProjectJoinListView(TestBase):
 
         # Create test project.
         project0 = self.create_active_project_with_pi("project0", pi)
-        project1 = self.create_active_project_with_pi("project1", pi)
+        self.create_active_project_with_pi("project1", pi)
 
         url = self.project_join_list_url()
 

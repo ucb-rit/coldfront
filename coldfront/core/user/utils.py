@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils.crypto import constant_time_compare
 from django.utils.encoding import force_bytes
+from django.utils.html import format_html
 from django.utils.http import base36_to_int, urlsafe_base64_encode
 from django.utils.module_loading import import_string
 
@@ -32,10 +33,8 @@ class UserSearch(abc.ABC):
         if len(self.user_search_string.split()) > 1:
             search_by = "username_only"
             matches = []
-            number_of_usernames_found = 0
-            users_not_found = []
 
-            user_search_string = sorted(list(set(self.user_search_string.split())))
+            user_search_string = sorted(set(self.user_search_string.split()))
             for username in user_search_string:
                 match = self.search_a_user(username, search_by)
                 if match:
@@ -69,7 +68,7 @@ class LocalUserSearch(UserSearch):
             entries = User.objects.all()[:size_limit]
 
         users = []
-        for idx, user in enumerate(entries, 1):
+        for user in entries:
             if user:
                 user_dict = {
                     "last_name": user.last_name,
@@ -87,14 +86,14 @@ class LocalUserSearch(UserSearch):
 
 
 class CombinedUserSearch:
-    def __init__(self, user_search_string, search_by, usernames_names_to_exclude=[]):
+    def __init__(self, user_search_string, search_by, usernames_names_to_exclude=None):
         self.USER_SEARCH_CLASSES = import_from_settings(
             "ADDITIONAL_USER_SEARCH_CLASSES", []
         )
         self.USER_SEARCH_CLASSES.insert(0, "coldfront.core.user.utils.LocalUserSearch")
         self.user_search_string = user_search_string
         self.search_by = search_by
-        self.usernames_names_to_exclude = usernames_names_to_exclude
+        self.usernames_names_to_exclude = usernames_names_to_exclude or []
 
     def search(self):
 
@@ -191,6 +190,26 @@ def access_agreement_signed(user):
     if not isinstance(user, User):
         raise TypeError(f"{user} is not a User object.")
     return bool(user.userprofile.access_agreement_signed_date)
+
+
+def has_full_name(user):
+    """Return whether the given User has set both a first and a last
+    name."""
+    if not isinstance(user, User):
+        raise TypeError(f"{user} is not a User object.")
+    return bool(user.first_name.strip() and user.last_name.strip())
+
+
+def full_name_missing_message(action):
+    """Return a message telling the requesting user to set their first
+    and last name before they can perform the given action (e.g., "join
+    a project"), with a link to the form for doing so."""
+    return format_html(
+        'You must set your first and last name before you can {}. <a href="{}">'
+        "Update your profile</a>.",
+        action,
+        reverse("user-profile-update"),
+    )
 
 
 def account_activation_url(user):

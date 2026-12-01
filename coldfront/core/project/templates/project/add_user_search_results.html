@@ -1,4 +1,5 @@
 {% load crispy_forms_tags %}
+{% load common_tags %}
 
 <form action="{% url 'project-add-users' pk %}" method="post">
   {% csrf_token %}
@@ -65,13 +66,30 @@
           {% else %}
             <td><div class="text-muted">{{ form.counter }}</div></td>
             <td><div class="text-muted">{{ form.username.value }}</div></td>
-            <td><div class="text-muted">{{ form.first_name.value }}</div></td>
-            <td><div class="text-muted">{{ form.last_name.value }}</div></td>
+            <td>
+              {% if form.first_name.value|is_blank %}
+                <span class="badge badge-danger"><i class="fas fa-times"></i> Missing</span>
+              {% else %}
+                <div class="text-muted">{{ form.first_name.value }}</div>
+              {% endif %}
+            </td>
+            <td>
+              {% if form.last_name.value|is_blank %}
+                <span class="badge badge-danger"><i class="fas fa-times"></i> Missing</span>
+              {% else %}
+                <div class="text-muted">{{ form.last_name.value }}</div>
+              {% endif %}
+            </td>
             <td><div class="text-muted">{{ form.email.value }}</div></td>
               <td>
                   <div>
+                  {% if form.user_access_agreement.value == "Signed" %}
+                  <span class="badge badge-success">
+                      <i class="fas fa-check"></i>
+                  {% else %}
                   <span class="badge badge-danger">
                       <i class="fas fa-times"></i>
+                  {% endif %}
                       {{ form.user_access_agreement.value }}
                   </span>
               </div>

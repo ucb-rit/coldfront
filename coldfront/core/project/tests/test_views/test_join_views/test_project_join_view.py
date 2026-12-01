@@ -1,3 +1,5 @@
+from http import HTTPStatus
+
 from django.contrib.auth.models import User
 from django.urls import reverse
 
@@ -49,6 +51,36 @@ class TestProjectJoinView(TestBase):
             actual = messages[0].message
             self.assertEqual(expected, actual)
 
+    def test_full_name_required(self):
+        """Test that a User who has not set both a first and last name
+        cannot request to join a Project."""
+        pi = User.objects.create(
+            email="pi@@lbl.gov", first_name="PI", last_name="User", username="pi"
+        )
+        project0 = self.create_active_project_with_pi("project0", pi)
+
+        for first_name, last_name in [("", "User"), ("Test", ""), ("", "")]:
+            self.user.first_name = first_name
+            self.user.last_name = last_name
+            self.user.save()
+
+            url = self.project_join_url(project0.pk)
+            data = {"reason": "This is a test reason for joining the project."}
+            response = self.client.post(url, data)
+
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+            messages = self.get_message_strings(response)
+            self.assertTrue(any("first and last name" in m for m in messages))
+            # The message should link to the profile update form.
+            self.assertContains(
+                response,
+                f'<a href="{reverse("user-profile-update")}">',
+                status_code=HTTPStatus.FORBIDDEN,
+            )
+            self.assertFalse(
+                ProjectUser.objects.filter(user=self.user, project=project0).exists()
+            )
+
     def test_host_user(self):
         """Test that ProjectJoinView sets the host user in
         ProjectUserJoinRequest if a host user is passed."""
@@ -76,7 +108,7 @@ class TestProjectJoinView(TestBase):
             "reason": "This is a test reason for joining the project with a host.",
             "host_user": "pi",
         }
-        response = self.client.post(url, data)
+        self.client.post(url, data)
 
         join_request = ProjectUserJoinRequest.objects.filter(
             project_user__user=self.user, project_user__project=project0
@@ -100,7 +132,7 @@ class TestProjectJoinView(TestBase):
 
         url = self.project_join_url(project0.pk)
         data = {"reason": "This is a test reason for joining the project with a host."}
-        response = self.client.post(url, data)
+        self.client.post(url, data)
 
         join_request = ProjectUserJoinRequest.objects.filter(
             project_user__user=self.user, project_user__project=project0

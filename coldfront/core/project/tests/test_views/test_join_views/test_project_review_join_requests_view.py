@@ -124,6 +124,44 @@ class TestBRCProjectReviewJoinRequestsView(ViewTestMixin, TestBase):
         self.assertIsNone(user_profile.host_user)
         self.assertIsNone(user_profile.billing_activity)
 
+    @enable_deployment("BRC")
+    def test_approval_requires_full_name(self):
+        """Test that a request to join from a User who has not set both a
+        first and last name cannot be approved."""
+        self.create_join_request(self.user, self.project0)
+        project_user = ProjectUser.objects.get(user=self.user, project=self.project0)
+        self.assertEqual(project_user.status.name, "Pending - Add")
+
+        # The User's name is removed after the request is made.
+        self.user.first_name = ""
+        self.user.save()
+
+        data = {
+            "decision": ["approve"],
+            "userform-0-selected": ["on"],
+            "userform-TOTAL_FORMS": ["1"],
+            "userform-INITIAL_FORMS": ["1"],
+            "userform-MIN_NUM_FORMS": ["0"],
+            "userform-MAX_NUM_FORMS": ["1"],
+        }
+
+        self.client.login(username=self.pi, password=self.password)
+        url = self.review_requests_url(self.project0)
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+        # The ProjectUser should still have the 'Pending - Add' status.
+        project_user.refresh_from_db()
+        self.assertEqual(project_user.status.name, "Pending - Add")
+
+        messages = self.get_message_strings(response)
+        self.assertTrue(any("0/1" in m for m in messages))
+        self.assertTrue(
+            any(
+                "first and last name" in m and self.user.username in m for m in messages
+            )
+        )
+
 
 class TestLRCProjectReviewJoinRequestsView(ViewTestMixin, LRCTestBase):
     """A class for testing ProjectReviewJoinRequestsView on the LRC

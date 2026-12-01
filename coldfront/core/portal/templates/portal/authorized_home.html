@@ -22,6 +22,22 @@
 </div>
 {% endif %}
 
+{% if not user_has_full_name %}
+<div class="row mt-3">
+  <div class="col-lg-12">
+    <div class="alert alert-info d-flex align-items-center justify-content-between" role="alert">
+      <span>
+        <i class="fas fa-info-circle" aria-hidden="true"></i>
+        To create or join a project, you must first set your first and last name.
+      </span>
+      <a href="{% url 'user-profile-update' %}" class="btn btn-primary btn-sm ml-3 flex-shrink-0">
+        <i class="fas fa-user-edit" aria-hidden="true"></i> Update Profile
+      </a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {% if project_list %}
 <div class="row mt-3">
   <div class="col-lg-12">
@@ -76,9 +92,9 @@
 
 <div class="row mt-3">
   <div class="col-md-6 mb-3">
-    <div class="card h-100 {% if user.userprofile.access_agreement_signed_date %}card-hover{% endif %}">
+    <div class="card h-100 {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}card-hover{% endif %}">
       <div class="card-body text-center py-4">
-        <i class="fas fa-folder-plus fa-3x mb-3 {% if user.userprofile.access_agreement_signed_date %}text-primary{% else %}text-muted{% endif %}" aria-hidden="true"></i>
+        <i class="fas fa-folder-plus fa-3x mb-3 {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}text-primary{% else %}text-muted{% endif %}" aria-hidden="true"></i>
         <h4 class="card-title">Create a project</h4>
         {% flag_enabled 'BRC_ONLY' as brc_only %}
         {% if brc_only %}
@@ -86,20 +102,20 @@
         {% else %}
           <p class="card-text text-muted">For PIs who need a new computing allowance</p>
         {% endif %}
-        {% if user.userprofile.access_agreement_signed_date is not None %}
+        {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}
           <a href="{% url 'project-request' %}" class="btn btn-primary stretched-link">Create project</a>
         {% else %}
           <button class="btn btn-primary" disabled
             data-toggle="tooltip" data-placement="top"
-            title="Sign the cluster user agreement first.">Create project</button>
+            title="{% if not user.userprofile.access_agreement_signed_date %}Sign the cluster user agreement first.{% else %}Set your first and last name first.{% endif %}">Create project</button>
         {% endif %}
       </div>
     </div>
   </div>
   <div class="col-md-6 mb-3">
-    <div class="card h-100 {% if user.userprofile.access_agreement_signed_date %}card-hover{% endif %}">
+    <div class="card h-100 {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}card-hover{% endif %}">
       <div class="card-body text-center py-4">
-        <i class="fas fa-users fa-3x mb-3 {% if user.userprofile.access_agreement_signed_date %}text-primary{% else %}text-muted{% endif %}" aria-hidden="true"></i>
+        <i class="fas fa-users fa-3x mb-3 {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}text-primary{% else %}text-muted{% endif %}" aria-hidden="true"></i>
         <h4 class="card-title">Join a project</h4>
         {% flag_enabled 'BRC_ONLY' as brc_only %}
         {% if brc_only %}
@@ -107,12 +123,12 @@
         {% else %}
           <p class="card-text text-muted">For collaborators whose PI already has a project</p>
         {% endif %}
-        {% if user.userprofile.access_agreement_signed_date is not None %}
+        {% if user.userprofile.access_agreement_signed_date and user_has_full_name %}
           <a href="{% url 'project-join-list' %}" class="btn btn-primary stretched-link">Browse projects</a>
         {% else %}
           <button class="btn btn-primary" disabled
             data-toggle="tooltip" data-placement="top"
-            title="Sign the cluster user agreement first.">Browse projects</button>
+            title="{% if not user.userprofile.access_agreement_signed_date %}Sign the cluster user agreement first.{% else %}Set your first and last name first.{% endif %}">Browse projects</button>
         {% endif %}
       </div>
     </div>
