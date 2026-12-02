@@ -12,18 +12,20 @@ docker_repo_distro: "{{ 'rhel' if ansible_distribution == 'RedHat' else 'centos'
 # nothing on the host uses podman (`podman ps -a`).
 docker_allowerasing: false
 
-# Contents of /etc/docker/daemon.json. Empty means leave Docker's defaults.
-# Set default-address-pools if Docker's 172.17.0.0/16 bridge would collide
-# with routes on the host (`ip route | grep -E '^172\.(1[6-9]|2[0-9]|3[01])\.'`):
-#
-# docker_daemon_config:
-#   default-address-pools:
-#     - base: 192.168.240.0/20
-#       size: 24
+# Contents of /etc/docker/daemon.json. By default Docker adds iptables rules
+# and a firewalld zone, enables IP forwarding and creates the docker0 bridge.
+# These settings turn all of that off, so installing Docker leaves the host's
+# firewall unchanged. Containers must then use host networking
+# (network_mode: host) and bind to 127.0.0.1 themselves.
 #
 # If the root disk is small, also move Docker's storage to a dedicated data
 # volume before the first start, e.g. data-root: /data/docker. Images and
 # volumes otherwise fill the root disk (this happened on the LRC staging
 # analytics VM). Never use the Postgres volume (/var/lib/pgsql) or an NFS
-# mount (VAST); Docker's storage doesn't work on NFS.
-docker_daemon_config: {}
+# mount (VAST); Docker's storage doesn't work on NFS. An override replaces
+# the whole dictionary, so keep these keys in it.
+docker_daemon_config:
+  iptables: false
+  ip6tables: false
+  ip-forward: false
+  bridge: none
