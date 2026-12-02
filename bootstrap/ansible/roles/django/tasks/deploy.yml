@@ -199,3 +199,20 @@
     virtualenv: "{{ app_root }}/venv"
   become_user: "{{ app_user }}"
   when: plugin_hardware_procurements_enabled and plugin_hardware_procurements.data_source == "cached"
+
+# Plugin: analytics: refresh the cached queue wait times hourly. Each run
+#  overwrites the cached results; their 2-hour expiry covers a missed run.
+#  flock prevents overlapping runs. The command logs to the portal log; anything
+#  else it prints, such as a crash traceback, goes to syslog.
+- name: Install or remove the cron job that refreshes the analytics wait times cache
+  # Installed to /var/spool/cron/{{ app_user }}.
+  ansible.builtin.cron:
+    name: "Refresh analytics queue wait times cache"
+    minute: "7"
+    user: "{{ app_user }}"
+    job: >-
+      cd {{ app_root }}/{{ reponame }} &&
+      flock -n /tmp/refresh_wait_times_cache.lock
+      {{ app_root }}/venv/bin/python3 manage.py refresh_wait_times_cache 2>&1
+      | logger -t refresh_wait_times_cache
+    state: "{{ 'present' if (plugin_analytics_enabled | default(false) | bool) else 'absent' }}"
