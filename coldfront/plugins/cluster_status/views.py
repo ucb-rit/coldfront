@@ -16,10 +16,12 @@ from coldfront.plugins.cluster_status.panels import (
 from coldfront.plugins.cluster_status.permissions import user_can_view_cluster_status
 from coldfront.plugins.cluster_status.selectors import get_cluster_status
 
+# How often an open page refreshes its contents.
+REFRESH_SECONDS = 60
+
 
 class ClusterStatusAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
-    """Allow access to superusers, staff, and members of
-    'cluster_status_viewers'."""
+    """Allow access to members of 'cluster_status_viewers'."""
 
     def test_func(self):
         return user_can_view_cluster_status(self.request.user)
@@ -32,6 +34,7 @@ class ClusterStatusView(ClusterStatusAccessMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         status = get_cluster_status(self.request.user)
         context["freshness"] = status.freshness
+        context["refresh_seconds"] = REFRESH_SECONDS
         context["statuspage_url"] = import_from_settings(
             "CLUSTER_STATUS_STATUSPAGE_URL", ""
         )

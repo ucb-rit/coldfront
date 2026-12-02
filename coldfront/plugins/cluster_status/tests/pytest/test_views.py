@@ -165,7 +165,8 @@ class TestRendering:
         assert "90.0% used" in content
         assert "probe-host" not in content  # login nodes aren't named
         assert 'id="cs-chart-data"' in content
-        assert "echarts" in content
+        assert "echarts.min.js" in content
+        assert 'data-cs-refresh-seconds="60"' in content
 
     def test_stale_data_shows_no_panels(
         self, client, cluster_status_viewer, no_backend
@@ -175,7 +176,9 @@ class TestRendering:
         content = client.get(reverse(URL_NAME)).content.decode()
         assert "Out of date" in content
         assert "Your work" not in content
-        assert "echarts" not in content
+        assert "echarts.min.js" not in content
+        # Keeps refreshing, so the page recovers when data comes back.
+        assert 'data-cs-refresh-seconds="60"' in content
 
 
 @pytest.mark.component
