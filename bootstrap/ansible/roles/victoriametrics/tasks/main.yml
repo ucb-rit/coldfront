@@ -1,0 +1,33 @@
+---
+# Run VictoriaMetrics in Docker Compose. Requires the docker role.
+
+- name: Create the VictoriaMetrics directory
+  file:
+    path: "{{ victoriametrics_dir }}"
+    state: directory
+    mode: 0755
+
+- name: Write the VictoriaMetrics compose file
+  template:
+    src: compose.yaml.j2
+    dest: "{{ victoriametrics_dir }}/compose.yaml"
+    mode: 0644
+
+# `up -d --wait` is a no-op when the running container already matches the
+# compose file, and recreates it when the image tag or flags change.
+- name: Start VictoriaMetrics
+  command: docker compose -f {{ victoriametrics_dir }}/compose.yaml up -d --wait
+  register: victoriametrics_up
+  changed_when: >-
+    'Created' in victoriametrics_up.stderr
+    or 'Recreated' in victoriametrics_up.stderr
+    or 'Started' in victoriametrics_up.stderr
+
+- name: Check that VictoriaMetrics is healthy
+  uri:
+    url: "http://127.0.0.1:{{ victoriametrics_port }}/health"
+    return_content: true
+  register: victoriametrics_health
+  until: (victoriametrics_health.content | default('')) | trim == 'OK'
+  retries: 10
+  delay: 3

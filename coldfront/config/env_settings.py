@@ -453,6 +453,23 @@ if env.bool("HPCS__PLUGIN_ANALYTICS_ENABLED", default=False):
     EXTRA_EXTRA_APPS += ["coldfront.plugins.analytics"]
 
 # ------------------------------------------------------------------------------
+# Plugin: cluster_status
+# ------------------------------------------------------------------------------
+
+if env.bool("HPCS__PLUGIN_CLUSTER_STATUS_ENABLED", default=False):
+    EXTRA_EXTRA_APPS += ["coldfront.plugins.cluster_status"]
+
+    # Base URL of a Prometheus-compatible query API (VictoriaMetrics, Mimir or
+    # Prometheus). Only the server queries it; it is never exposed.
+    CLUSTER_STATUS_PROMETHEUS_URL = env(
+        "HPCS__PLUGIN_CLUSTER_STATUS_PROMETHEUS_URL", default="http://127.0.0.1:8428"
+    )
+    # Optional link to the public status page, for incidents and maintenance.
+    CLUSTER_STATUS_STATUSPAGE_URL = env(
+        "HPCS__PLUGIN_CLUSTER_STATUS_STATUSPAGE_URL", default=""
+    )
+
+# ------------------------------------------------------------------------------
 # Plugin: departments
 # ------------------------------------------------------------------------------
 

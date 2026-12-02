@@ -32,3 +32,7 @@ flag_sso_enabled: False
 flag_link_login_enabled: False
 
 plugin_analytics_enabled: true
+
+# Reads the VictoriaMetrics in docker-compose.victoriametrics_extension.yml.
+plugin_cluster_status_enabled: true
+plugin_cluster_status_prometheus_url: http://victoriametrics:8428

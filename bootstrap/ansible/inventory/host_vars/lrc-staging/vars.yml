@@ -35,6 +35,16 @@ email_use_tls: false
 enable_maintenance_mode: true
 
 #------------------------------------------------------------------------------
+# Cluster status (VictoriaMetrics stopgap; see playbook-victoriametrics.yml)
+# vault_victoriametrics_write_allowed_ips and vault_victoriametrics_write_password
+# are in vault.yml.
+#------------------------------------------------------------------------------
+
+plugin_cluster_status_enabled: true
+victoriametrics_enabled: true
+victoriametrics_write_allowed_ips: "{{ vault_victoriametrics_write_allowed_ips }}"
+
+#------------------------------------------------------------------------------
 # LRC billing validation
 #------------------------------------------------------------------------------
 

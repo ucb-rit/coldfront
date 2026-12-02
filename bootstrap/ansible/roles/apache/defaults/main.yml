@@ -40,3 +40,21 @@ ip_range_with_metrics_access:
 
 htpasswd_file: /etc/httpd/.htpasswd
 metrics_htpasswd_user: prometheus
+
+#------------------------------------------------------------------------------
+# Prometheus remote_write path (cluster status plugin)
+# Rendered only when victoriametrics_enabled is true. Apache proxies this one
+# path to the local VictoriaMetrics write endpoint.
+#------------------------------------------------------------------------------
+
+# Keep this outside /api: the /api IP rule above is unanchored and would also
+# apply here.
+victoriametrics_write_path: /ingest/prometheus/write
+
+# Leaf Prometheus host(s) allowed to write, as IPs or CIDRs. Must be non-empty
+# when victoriametrics_enabled is true; configure.yml fails otherwise.
+victoriametrics_write_allowed_ips: []
+
+# Basic auth user for remote_write. The password is
+# vault_victoriametrics_write_password in host_vars/<host>/vault.yml.
+victoriametrics_write_htpasswd_user: prometheus-remote-write

@@ -1,0 +1,21 @@
+# Managed by Ansible (roles/victoriametrics). Edits on the host are overwritten.
+name: victoriametrics
+
+services:
+  victoriametrics:
+    image: {{ victoriametrics_image }}:{{ victoriametrics_version }}
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod={{ victoriametrics_retention }}
+      - -httpListenAddr=:8428
+    ports:
+      # Loopback only. Docker's iptables rules bypass firewalld, so publishing
+      # without the address would expose the query API. Apache proxies only
+      # the write path.
+      - "127.0.0.1:{{ victoriametrics_port }}:8428"
+    volumes:
+      - data:/storage
+    restart: unless-stopped
+
+volumes:
+  data:
