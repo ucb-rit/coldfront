@@ -7,12 +7,11 @@ services:
     command:
       - -storageDataPath=/storage
       - -retentionPeriod={{ victoriametrics_retention }}
-      - -httpListenAddr=:8428
-    ports:
-      # Loopback only. Docker's iptables rules bypass firewalld, so publishing
-      # without the address would expose the query API. Apache proxies only
-      # the write path.
-      - "127.0.0.1:{{ victoriametrics_port }}:8428"
+      # Loopback only: the query API must not be reachable from outside.
+      # Apache proxies only the write path.
+      - -httpListenAddr=127.0.0.1:{{ victoriametrics_port }}
+    # Docker is configured not to manage networking (roles/docker).
+    network_mode: host
     volumes:
       - data:/storage
     restart: unless-stopped

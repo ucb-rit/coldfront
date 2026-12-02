@@ -79,13 +79,15 @@ Before the first run, set these for the host:
 ```yaml
 # host_vars/<host>/vars.yml
 victoriametrics_enabled: true
-victoriametrics_write_allowed_ips:
-  - <leaf Prometheus IP>
+victoriametrics_write_allowed_ips: "{{ vault_victoriametrics_write_allowed_ips }}"
 ```
 
 ```bash
 ansible-vault edit inventory/host_vars/<host>/vault.yml --vault-id <host>@prompt
-# add: vault_victoriametrics_write_password: <password>
+# add:
+#   vault_victoriametrics_write_allowed_ips:
+#     - <leaf Prometheus IP>
+#   vault_victoriametrics_write_password: <password>
 ```
 
 Then run it on the host:

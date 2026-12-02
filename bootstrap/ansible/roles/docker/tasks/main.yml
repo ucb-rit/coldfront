@@ -1,8 +1,8 @@
 ---
 # Install Docker CE and the compose plugin from Docker's EL repository.
 #
-# Published container ports bypass firewalld: Docker writes its own iptables
-# rules. Bind published ports to 127.0.0.1 unless they are meant to be public.
+# The default daemon configuration (defaults/main.yml) stops Docker from
+# changing the firewall or networking, so containers use host networking.
 
 - name: Add the Docker CE repository
   get_url:
