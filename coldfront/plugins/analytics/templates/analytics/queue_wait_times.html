@@ -37,6 +37,10 @@
 
   .metric-toggle .btn { min-width: 80px; }
   .window-toggle .btn { min-width: 56px; }
+  .qos-toggle .btn { min-width: 80px; }
+  /* While a new window or QoS setting loads. */
+  .wt-busy .card { opacity: .45; transition: opacity .15s; }
+  .wt-busy .window-toggle .btn, .wt-busy .qos-toggle .btn { pointer-events: none; }
 
   /* Prevent header text from wrapping into sort-arrow space */
   #wait-times-table thead th { white-space: nowrap; }
@@ -61,28 +65,59 @@
         {% endfor %}
       </div>
     </td>
+    {% if can_show_all_qos %}
     <td class="pr-4">
       <div class="text-muted small">QoS</div>
-      <div class="form-check mt-1">
-        <input class="form-check-input" type="checkbox" id="show-condo-check"
-               {% if show_all_qos %}checked{% endif %}
-               onchange="window.location='?days={{ days }}' + (this.checked ? '&show_all_qos=1' : '')">
-        <label class="form-check-label" for="show-condo-check">Show all</label>
+      <div class="qos-toggle btn-group btn-group-sm" role="group" aria-label="Which QoSes to show">
+        <a href="?days={{ days }}"
+           class="btn {% if not show_all_qos %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           {% if not show_all_qos %}aria-current="true"{% endif %}>
+          General
+        </a>
+        <a href="?days={{ days }}&show_all_qos=1"
+           class="btn {% if show_all_qos %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           {% if show_all_qos %}aria-current="true"{% endif %}>
+          All, including condos
+        </a>
       </div>
     </td>
+    {% endif %}
   </tr>
 </table>
+<div id="wt-loading" class="alert alert-info py-2 d-none" role="status" aria-live="polite">
+  <span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>
+  Loading wait times&hellip; this can take a few seconds.
+</div>
+<p class="text-muted small mb-3">
+  {% if not can_show_all_qos %}
+  Showing the shared QoSes.
+  {% elif show_all_qos %}
+  Showing every QoS, including condo and other per-group QoSes. Choose <strong>General</strong> for the shared QoSes only.
+  {% else %}
+  Showing the shared QoSes only. Condo and other per-group QoSes are hidden; choose <strong>All, including condos</strong> to see them.
+  {% endif %}
+</p>
 
-{% if error %}
+{% if preparing %}
+<div class="alert alert-info" role="status" aria-live="polite">
+  <span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>
+  These wait times are being calculated. The page will reload shortly.
+</div>
+{% elif error %}
 <div class="alert alert-danger">
   <i class="fas fa-exclamation-triangle"></i> {{ error }}
 </div>
+{% elif not rows %}
+<div class="alert alert-secondary">
+  No queue wait data for this window and QoS setting. A partition and QoS need at least {{ min_jobs }} jobs in the window to appear.
+</div>
+<p class="text-muted small">Generated {{ generated_at }}; refreshed hourly.</p>
 {% else %}
 
 <!-- Wait Time Heatmap -->
 <div class="card border-primary mb-3">
   <div class="card-header bg-primary text-white d-flex align-items-center justify-content-between flex-wrap">
-    <span>Average Queue Wait Time (QOS &times; Partition)</span>
+    <span>Queue Wait Time (QoS &times; Partition)</span>
     <div class="metric-toggle btn-group btn-group-sm mt-1 mt-md-0" role="group">
       <button class="btn btn-light active" data-metric="p50">Median (p50)</button>
       <button class="btn btn-outline-light"  data-metric="p90">p90</button>
@@ -103,7 +138,7 @@
 <!-- Job Count Heatmap -->
 <div class="card border-primary mb-4">
   <div class="card-header bg-primary text-white">
-    Total Number of Jobs (QOS &times; Partition)
+    Total Number of Jobs (QoS &times; Partition)
   </div>
   <div class="card-body pb-1">
     <div class="legend-row">
@@ -122,13 +157,13 @@
   <div class="card-header bg-primary text-white">
     Detail Table
   </div>
-  <div class="card-body p-0">
+  <div class="card-body">
     <div class="table-responsive">
       <table id="wait-times-table" class="table table-bordered table-hover table-sm mb-0">
         <thead class="thead-light">
           <tr>
             <th>Partition</th>
-            <th>QOS</th>
+            <th>QoS</th>
             <th>Jobs</th>
             <th>Median Wait (p50)</th>
             <th>p90 Wait</th>
@@ -150,7 +185,9 @@
   </div>
 </div>
 
-<p class="text-muted small">Generated {{ generated_at }} (cached up to {{ cache_ttl_hours }}h). Rolling {{ days }}-day window, min {{ min_jobs }} jobs per bucket. Current period is partial.</p>
+<p class="text-muted small">Generated {{ generated_at }}; refreshed hourly. Rolling {{ days }}-day window, min {{ min_jobs }} jobs per bucket. Current period is partial.</p>
+
+{{ rows|json_script:"wt-rows" }}
 
 <div id="hm-tooltip"></div>
 
@@ -158,23 +195,64 @@
 {% endblock %}
 
 {% block javascript %}
+{% if preparing %}
+<script>setTimeout(function () { window.location.reload(); }, 15000);</script>
+{% endif %}
+<script>
+// Loading state for the window and QoS toggles.
+(function () {
+  var links = document.querySelectorAll(".window-toggle a, .qos-toggle a");
+  var status = document.getElementById("wt-loading");
+
+  function reset() {
+    document.body.classList.remove("wt-busy");
+    status.classList.add("d-none");
+    links.forEach(function (link) {
+      link.classList.remove("disabled");
+      link.removeAttribute("aria-disabled");
+      var spinner = link.querySelector(".spinner-border");
+      if (spinner) { spinner.remove(); }
+    });
+  }
+
+  links.forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      // Leave clicks that open a new tab or window alone.
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) { return; }
+      document.body.classList.add("wt-busy");
+      status.classList.remove("d-none");
+      links.forEach(function (other) {
+        other.classList.add("disabled");
+        other.setAttribute("aria-disabled", "true");
+      });
+      var spinner = document.createElement("span");
+      spinner.className = "spinner-border spinner-border-sm ml-1";
+      spinner.setAttribute("aria-hidden", "true");
+      link.appendChild(spinner);
+    });
+  });
+
+  // Clear the loading state when restored from the back/forward cache.
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) { reset(); }
+  });
+})();
+</script>
 <script>
   $("#navbar-main > ul > li.active").removeClass("active");
 
-  {% if not error %}
-  var RAW = [
-    {% for row in rows %}
-    {
-      partition:   "{{ row.partition }}",
-      qos:         "{{ row.qos }}",
-      jobs:        {{ row.jobs }},
-      p50:         {{ row.p50_wait_min }},
-      p90:         {{ row.p90_wait_min }},
-      p50_display: "{{ row.p50_display }}",
-      p90_display: "{{ row.p90_display }}"
-    }{% if not forloop.last %},{% endif %}
-    {% endfor %}
-  ];
+  {% if rows %}
+  var RAW = JSON.parse(document.getElementById("wt-rows").textContent).map(function (row) {
+    return {
+      partition:   row.partition,
+      qos:         row.qos,
+      jobs:        row.jobs,
+      p50:         row.p50_wait_min,
+      p90:         row.p90_wait_min,
+      p50_display: row.p50_display,
+      p90_display: row.p90_display
+    };
+  });
 
   // ── Axes ─────────────────────────────────────────────────────────────────────
   var partitions = [];

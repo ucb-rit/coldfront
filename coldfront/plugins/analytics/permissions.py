@@ -1,3 +1,18 @@
+def user_can_view_wait_times(user):
+    """Return True if user may access the queue wait time pages.
+
+    These show only partition and QoS aggregates, so any authenticated user
+    may see them.
+    """
+    return user.is_authenticated
+
+
+def user_can_view_all_qos_wait_times(user):
+    """Return True if user may see every QoS on the wait time pages, including
+    condo and other per-group QoSes. Others see the shared QoSes only."""
+    return user_can_view_analytics(user)
+
+
 def user_can_view_analytics(user):
     """Return True if user may access analytics views.
 

@@ -5,12 +5,19 @@ import logging
 
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError, connection
 from django.views.generic import TemplateView
-from flags.state import flag_enabled
 
-from coldfront.plugins.analytics.permissions import user_can_view_analytics
+from coldfront.plugins.analytics import wait_times
+from coldfront.plugins.analytics.filters import (
+    cluster_tag,
+    deployment_partition_clause,
+)
+from coldfront.plugins.analytics.permissions import (
+    user_can_view_all_qos_wait_times,
+    user_can_view_analytics,
+    user_can_view_wait_times,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,134 +43,9 @@ _COLORS = [
     "#b6992d",
 ]
 
-# GPU partition lists — hard-coded per deployment tier rather than a setting,
-# since this plugin is a short-lived bridge to the analytics lakehouse.
-_BRC_GPU_PARTITIONS = ("savio3_gpu", "savio4_gpu")
-_LRC_GPU_PARTITIONS = ("es0", "es1", "es2")
-
-
-_MISCONFIGURED = (
-    "Analytics plugin requires either BRC_ONLY or LRC_ONLY flag to be enabled."
-)
-
-_MIN_JOBS = 20  # minimum jobs per partition/QoS bucket to appear in wait-time views
-
-
-def _cluster_tag():
-    """Short identifier for cache key scoping."""
-    if flag_enabled("BRC_ONLY"):
-        return "brc"
-    if flag_enabled("LRC_ONLY"):
-        return "lrc"
-    raise ImproperlyConfigured(_MISCONFIGURED)
-
-
-def _cpu_partition_clause(alias=""):
-    """Return (sql_fragment, params) to filter to the deployment's CPU partitions."""
-    col = f"{alias}.partition" if alias else "partition"
-    if flag_enabled("BRC_ONLY"):
-        return f"AND {col} LIKE %s", ["savio%"]
-    if flag_enabled("LRC_ONLY"):
-        return f"AND {col} LIKE %s", ["lr%"]
-    raise ImproperlyConfigured(_MISCONFIGURED)
-
-
-def _gpu_partition_clause():
-    """Return (sql_fragment, params) to filter to the deployment's GPU partitions."""
-    if flag_enabled("BRC_ONLY"):
-        placeholders = ", ".join(["%s"] * len(_BRC_GPU_PARTITIONS))
-        return f"AND partition IN ({placeholders})", list(_BRC_GPU_PARTITIONS)
-    if flag_enabled("LRC_ONLY"):
-        placeholders = ", ".join(["%s"] * len(_LRC_GPU_PARTITIONS))
-        return f"AND partition IN ({placeholders})", list(_LRC_GPU_PARTITIONS)
-    raise ImproperlyConfigured(_MISCONFIGURED)
-
-
-def _cpu_qos_clause():
-    """Return (sql_fragment, params) to filter QoS to the deployment's CPU prefix.
-
-    Mirrors the partition filter so condo QoSes running on cluster partitions
-    are excluded from the CPU wait-time view by default.
-    """
-    if flag_enabled("BRC_ONLY"):
-        return "AND qos LIKE %s", ["savio%"]
-    if flag_enabled("LRC_ONLY"):
-        return "AND qos LIKE %s", ["lr%"]
-    raise ImproperlyConfigured(_MISCONFIGURED)
-
-
-def _gpu_qos_clause():
-    """Return (sql_fragment, params) to filter QoS to the deployment's GPU-native prefix.
-
-    BRC GPU QoSes start with 'savio'; LRC GPU QoSes start with 'es'.
-    Condo QoSes (condo_*) are excluded by default; omit to show all.
-    """
-    if flag_enabled("BRC_ONLY"):
-        return "AND qos LIKE %s", ["savio%"]
-    if flag_enabled("LRC_ONLY"):
-        return "AND qos LIKE %s", ["es%"]
-    raise ImproperlyConfigured(_MISCONFIGURED)
-
-
 # SQL templates — {prefix_clause} is injected at query time.
 # Using .format() is safe because the SQL contains no { } characters
 # other than the placeholder.
-_WAIT_TIMES_SQL = """
-SELECT
-    partition,
-    qos,
-    COUNT(*) AS jobs,
-    ROUND(
-        percentile_cont(0.5)
-            WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (startdate - submitdate)) / 60.0)
-        ::numeric, 1
-    ) AS p50_wait_min,
-    ROUND(
-        percentile_cont(0.9)
-            WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (startdate - submitdate)) / 60.0)
-        ::numeric, 1
-    ) AS p90_wait_min
-FROM statistics_job
-WHERE
-    startdate  >= NOW() - INTERVAL %s
-    AND submitdate IS NOT NULL
-    AND startdate  IS NOT NULL
-    AND startdate  > submitdate
-    {prefix_clause}
-    {qos_clause}
-GROUP BY partition, qos
-HAVING COUNT(*) >= %s
-ORDER BY partition, p50_wait_min DESC;
-"""
-
-_GPU_WAIT_TIMES_SQL = """
-SELECT
-    partition,
-    qos,
-    COUNT(*) AS jobs,
-    ROUND(
-        percentile_cont(0.5)
-            WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (startdate - submitdate)) / 60.0)
-        ::numeric, 1
-    ) AS p50_wait_min,
-    ROUND(
-        percentile_cont(0.9)
-            WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (startdate - submitdate)) / 60.0)
-        ::numeric, 1
-    ) AS p90_wait_min
-FROM statistics_job
-WHERE
-    startdate  >= NOW() - INTERVAL %s
-    AND submitdate IS NOT NULL
-    AND startdate  IS NOT NULL
-    AND startdate  > submitdate
-    {prefix_clause}
-    {qos_clause}
-GROUP BY partition, qos
-HAVING COUNT(*) >= %s
-ORDER BY partition, p50_wait_min DESC;
-"""
-
 _MONTHLY_JOBS_SQL = """
 SELECT
     partition,
@@ -213,29 +95,6 @@ ORDER BY sj.partition, cpu_time DESC;
 """
 
 
-def _fmt(minutes):
-    """Format a float number of minutes as a human-readable duration string."""
-    if minutes is None:
-        return "N/A"
-    minutes = float(minutes)
-    if minutes < 1:
-        secs = round(minutes * 60)
-        return f"{secs}s" if secs > 0 else "~0s"
-    m = round(minutes)
-    if m < 60:
-        return f"{m}m"
-    h, rem = divmod(m, 60)
-    if h < 24:
-        return f"{h}h {rem}m" if rem else f"{h}h"
-    d, rh = divmod(h, 24)
-    parts = [f"{d}d"]
-    if rh:
-        parts.append(f"{rh}h")
-    if rem:
-        parts.append(f"{rem}m")
-    return " ".join(parts)
-
-
 def _month_label(ym):
     """'2025-09' → 'Sep 2025'"""
     return datetime.strptime(ym, "%Y-%m").strftime("%b %Y")
@@ -248,10 +107,21 @@ class AnalyticsAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
         return user_can_view_analytics(self.request.user)
 
 
-class CpuQueueWaitTimesView(AnalyticsAccessMixin, TemplateView):
-    template_name = "analytics/queue_wait_times.html"
+class WaitTimesAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Allow any authenticated user."""
 
-    _VALID_DAYS = {30, 90, 180, 365}
+    def test_func(self):
+        return user_can_view_wait_times(self.request.user)
+
+
+class _QueueWaitTimesView(WaitTimesAccessMixin, TemplateView):
+    """A queue wait time page, served from the cache when possible. On a
+    miss, only one request computes each result; the others are told it's
+    being prepared."""
+
+    template_name = "analytics/queue_wait_times.html"
+    kind = None
+    page_title = None
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -260,64 +130,54 @@ class CpuQueueWaitTimesView(AnalyticsAccessMixin, TemplateView):
             days = int(self.request.GET.get("days", 30))
         except (ValueError, TypeError):
             days = 30
-        if days not in self._VALID_DAYS:
+        if days not in wait_times.DAYS:
             days = 30
 
-        show_all_qos = self.request.GET.get("show_all_qos") == "1"
+        can_show_all_qos = user_can_view_all_qos_wait_times(self.request.user)
+        show_all_qos = can_show_all_qos and self.request.GET.get("show_all_qos") == "1"
 
-        cluster = _cluster_tag()
-        prefix_clause, prefix_params = _cpu_partition_clause()
-        qos_clause, qos_params = ("", []) if show_all_qos else _cpu_qos_clause()
-        context["page_title"] = "CPU Queue Wait Times"
+        context["page_title"] = self.page_title
+        context["can_show_all_qos"] = can_show_all_qos
         context["days"] = days
-        context["min_jobs"] = _MIN_JOBS
-        context["valid_days"] = sorted(self._VALID_DAYS)
+        context["min_jobs"] = wait_times.MIN_JOBS
+        context["valid_days"] = list(wait_times.DAYS)
         context["show_all_qos"] = show_all_qos
-        context["cache_ttl_hours"] = CACHE_TTL // 3600
 
-        all_tag = "all" if show_all_qos else "filtered"
-        cache_key = f"analytics:wait_times:{days}:{all_tag}:{cluster}"
-        cached = cache.get(cache_key)
+        key = wait_times.cache_key(self.kind, days, show_all_qos)
+        cached = cache.get(key)
         if cached is not None:
             context.update(cached)
             return context
 
-        sql_params = [f"{days} days", *prefix_params, *qos_params, _MIN_JOBS]
-        sql = _WAIT_TIMES_SQL.format(prefix_clause=prefix_clause, qos_clause=qos_clause)
-
+        lock_key = f"{key}:computing"
+        lock_seconds = wait_times.VIEW_TIMEOUT_MS // 1000 + 10
+        if not cache.add(lock_key, 1, lock_seconds):
+            context["preparing"] = True
+            return context
         try:
-            with connection.cursor() as cursor:
-                cursor.execute(sql, sql_params)
-                db_rows = cursor.fetchall()
+            payload = wait_times.compute(
+                self.kind, days, show_all_qos, timeout_ms=wait_times.VIEW_TIMEOUT_MS
+            )
+            # Cache before releasing the lock, so no request starts a second
+            # query in between.
+            cache.set(key, payload, wait_times.TTL_SECONDS)
         except OperationalError:
-            logger.exception("analytics: queue wait times query failed")
+            logger.exception("analytics: %s queue wait times query failed", self.kind)
             context["error"] = (
-                "Database query failed. Please try again later or contact support."
+                "Wait times couldn't be loaded right now. Please try again in a "
+                "few minutes."
             )
             return context
+        finally:
+            cache.delete(lock_key)
 
-        rows = [
-            {
-                "partition": partition or "",
-                "qos": qos or "",
-                "jobs": int(jobs),
-                "p50_wait_min": float(p50) if p50 is not None else 0.0,
-                "p90_wait_min": float(p90) if p90 is not None else 0.0,
-                "p50_display": _fmt(p50),
-                "p90_display": _fmt(p90),
-            }
-            for partition, qos, jobs, p50, p90 in db_rows
-        ]
-
-        payload = {
-            "rows": rows,
-            "generated_at": datetime.now(tz=timezone.utc).strftime(
-                "%Y-%m-%d %H:%M UTC"
-            ),
-        }
-        cache.set(cache_key, payload, CACHE_TTL)
         context.update(payload)
         return context
+
+
+class CpuQueueWaitTimesView(_QueueWaitTimesView):
+    kind = "cpu"
+    page_title = "CPU Queue Wait Times"
 
 
 class MonthlyJobCountsView(AnalyticsAccessMixin, TemplateView):
@@ -335,8 +195,8 @@ class MonthlyJobCountsView(AnalyticsAccessMixin, TemplateView):
         if months_n not in self._VALID_MONTHS:
             months_n = 12
 
-        cluster = _cluster_tag()
-        prefix_clause, prefix_params = _cpu_partition_clause()
+        cluster = cluster_tag()
+        prefix_clause, prefix_params = deployment_partition_clause()
         context["months_n"] = months_n
         context["valid_months"] = sorted(self._VALID_MONTHS)
         context["cache_ttl_hours"] = CACHE_TTL // 3600
@@ -409,83 +269,14 @@ class MonthlyJobCountsView(AnalyticsAccessMixin, TemplateView):
         return context
 
 
-class GpuQueueWaitTimesView(AnalyticsAccessMixin, TemplateView):
-    template_name = "analytics/queue_wait_times.html"
-
-    _VALID_DAYS = {30, 90, 180, 365}
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-
-        try:
-            days = int(self.request.GET.get("days", 30))
-        except (ValueError, TypeError):
-            days = 30
-        if days not in self._VALID_DAYS:
-            days = 30
-
-        show_all_qos = self.request.GET.get("show_all_qos") == "1"
-
-        cluster = _cluster_tag()
-        prefix_clause, prefix_params = _gpu_partition_clause()
-        qos_clause, qos_params = ("", []) if show_all_qos else _gpu_qos_clause()
-        context["page_title"] = "GPU Queue Wait Times"
-        context["days"] = days
-        context["min_jobs"] = _MIN_JOBS
-        context["valid_days"] = sorted(self._VALID_DAYS)
-        context["show_all_qos"] = show_all_qos
-        context["cache_ttl_hours"] = CACHE_TTL // 3600
-
-        all_tag = "all" if show_all_qos else "filtered"
-        cache_key = f"analytics:gpu_wait_times:{days}:{all_tag}:{cluster}"
-        cached = cache.get(cache_key)
-        if cached is not None:
-            context.update(cached)
-            return context
-
-        sql_params = [f"{days} days", *prefix_params, *qos_params, _MIN_JOBS]
-        sql = _GPU_WAIT_TIMES_SQL.format(
-            prefix_clause=prefix_clause, qos_clause=qos_clause
-        )
-
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(sql, sql_params)
-                db_rows = cursor.fetchall()
-        except OperationalError:
-            logger.exception("analytics: GPU queue wait times query failed")
-            context["error"] = (
-                "Database query failed. Please try again later or contact support."
-            )
-            return context
-
-        rows = [
-            {
-                "partition": partition or "",
-                "qos": qos or "",
-                "jobs": int(jobs),
-                "p50_wait_min": float(p50) if p50 is not None else 0.0,
-                "p90_wait_min": float(p90) if p90 is not None else 0.0,
-                "p50_display": _fmt(p50),
-                "p90_display": _fmt(p90),
-            }
-            for partition, qos, jobs, p50, p90 in db_rows
-        ]
-
-        payload = {
-            "rows": rows,
-            "generated_at": datetime.now(tz=timezone.utc).strftime(
-                "%Y-%m-%d %H:%M UTC"
-            ),
-        }
-        cache.set(cache_key, payload, CACHE_TTL)
-        context.update(payload)
-        return context
+class GpuQueueWaitTimesView(_QueueWaitTimesView):
+    kind = "gpu"
+    page_title = "GPU Queue Wait Times"
 
 
 def _run_top_usage_sql(sql_template, days):
     """Execute one of the top-usage SQL templates and return raw DB rows."""
-    prefix_clause, prefix_params = _cpu_partition_clause(alias="sj")
+    prefix_clause, prefix_params = deployment_partition_clause(alias="sj")
     params = [f"{days} days", *prefix_params]
     sql = sql_template.format(prefix_clause=prefix_clause)
     with connection.cursor() as cursor:
@@ -522,7 +313,7 @@ class TopUsageView(AnalyticsAccessMixin, TemplateView):
         if days not in self._VALID_DAYS:
             days = 30
 
-        cluster = _cluster_tag()
+        cluster = cluster_tag()
         context["days"] = days
         context["valid_days"] = sorted(self._VALID_DAYS)
         context["cache_ttl_hours"] = CACHE_TTL // 3600
