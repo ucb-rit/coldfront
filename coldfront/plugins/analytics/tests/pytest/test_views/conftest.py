@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 from django.test import Client
 import pytest
 
+from coldfront.plugins.analytics.tests.pytest.flag_helpers import brc
+
 
 @pytest.fixture
 def anon_client():
@@ -44,10 +46,6 @@ def superuser_client(superuser):
     return client
 
 
-def _brc(flag_name, **kwargs):
-    return flag_name == "BRC_ONLY"
-
-
 @pytest.fixture
 def brc_infra():
     """Patch analytics views to use the BRC cluster with a stubbed cache and DB.
@@ -59,13 +57,18 @@ def brc_infra():
     mock_cursor.__enter__.return_value = mock_cursor
     mock_cursor.fetchall.return_value = []
 
-    with patch("coldfront.plugins.analytics.views.flag_enabled", side_effect=_brc):
-        with patch("coldfront.plugins.analytics.views.cache") as mock_cache:
-            with patch("coldfront.plugins.analytics.views.connection") as mock_conn:
-                mock_cache.get.return_value = None
-                mock_conn.cursor.return_value = mock_cursor
-                yield {
-                    "cache": mock_cache,
-                    "conn": mock_conn,
-                    "cursor": mock_cursor,
-                }
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value = mock_cursor
+    with (
+        patch("coldfront.plugins.analytics.filters.flag_enabled", side_effect=brc),
+        patch("coldfront.plugins.analytics.views.cache") as mock_cache,
+        patch("coldfront.plugins.analytics.views.connection", mock_conn),
+        patch("coldfront.plugins.analytics.wait_times.connection", mock_conn),
+    ):
+        mock_cache.get.return_value = None
+        mock_cache.add.return_value = True
+        yield {
+            "cache": mock_cache,
+            "conn": mock_conn,
+            "cursor": mock_cursor,
+        }
