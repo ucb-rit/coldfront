@@ -1,0 +1,323 @@
+{% extends "common/base.html" %}
+{% load cluster_status %}
+
+{% block title %}Cluster Status{% endblock %}
+
+{% block head %}
+{{ block.super }}
+<style>
+  .cs-root {
+    --cs-series-1: #2a78d6;      /* allocated */
+    --cs-series-1-track: #dbe8f8;
+    --cs-series-2: #eb6834;      /* idle */
+    --cs-muted: #6c757d;
+  }
+  .cs-root .cs-tile { border: 1px solid #dee2e6; border-radius: 4px; padding: .75rem 1rem; height: 100%; }
+  .cs-root .cs-tile-value { font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
+  .cs-root .cs-tile-label { color: var(--cs-muted); font-size: .875rem; }
+  .cs-root .cs-meter { position: relative; height: 8px; min-width: 120px; border-radius: 4px; background: var(--cs-series-1-track); }
+  .cs-root .cs-meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--cs-series-1); }
+  .cs-root .cs-meter.cs-warning { background: #fbecc6; }
+  .cs-root .cs-meter.cs-warning > span { background: #c98500; }
+  .cs-root .cs-meter.cs-critical { background: #f9d6d6; }
+  .cs-root .cs-meter.cs-critical > span { background: #e34948; }
+  .cs-root .cs-sparkline { width: 160px; height: 32px; }
+  .cs-root .cs-chart { width: 100%; height: 260px; }
+  .cs-root table td, .cs-root table th { vertical-align: middle; }
+  .cs-root .cs-strip { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; border: 1px solid #dee2e6; border-left-width: 4px; border-radius: 4px; padding: .6rem 1rem; }
+  .cs-root .cs-strip-up { border-left-color: #28a745; }
+  .cs-root .cs-strip-degraded, .cs-root .cs-strip-unknown { border-left-color: #c98500; background: #fffaf0; }
+  .cs-root .cs-strip-down { border-left-color: #dc3545; background: #fdf3f4; }
+  .cs-root .cs-text-warning { color: #c98500; }
+  .cs-root .cs-you { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 1rem 1.25rem; }
+  .cs-root .cs-you .cs-tile { background: #fff; }
+  .cs-root .cs-you .table { background: #fff; }
+  .cs-root .table-responsive { overflow-x: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="cs-root">
+<div class="d-flex flex-wrap justify-content-between align-items-baseline">
+  <h1>Cluster Status</h1>
+  {% if statuspage_url %}
+  <a href="{{ statuspage_url }}" target="_blank" rel="noopener">Incidents and maintenance (status page)</a>
+  {% endif %}
+</div>
+<hr>
+
+{% if freshness.state == "fresh" %}
+<p class="text-muted">Updated {{ freshness.last_sample_at|date:"Y-m-d H:i T" }}. Reload the page for the latest numbers.</p>
+{% elif freshness.state == "stale" %}
+<div class="alert alert-warning" role="alert">
+  <strong>Out of date.</strong> Cluster data was last updated
+  {{ freshness.last_sample_at|date:"Y-m-d H:i T" }}, so it isn't shown here.
+  {% if statuspage_url %}Check the <a href="{{ statuspage_url }}" target="_blank" rel="noopener">status page</a> for known issues.{% endif %}
+</div>
+{% else %}
+<div class="alert alert-secondary" role="alert">
+  <strong>Unavailable.</strong> Cluster data can't be loaded right now.
+  {% if statuspage_url %}Check the <a href="{{ statuspage_url }}" target="_blank" rel="noopener">status page</a> for known issues.{% endif %}
+</div>
+{% endif %}
+
+{% if freshness.state == "fresh" %}
+
+{# ── Service status strip: "is anything broken?" ───────────────────── #}
+<div class="cs-strip cs-strip-{{ services_overall }} mt-3" role="status" aria-label="Service status">
+  {% for service in services %}
+  <span class="cs-strip-item">
+    {% if service.state == "up" %}<i class="fas fa-check-circle text-success" aria-hidden="true"></i>
+    {% elif service.state == "degraded" %}<i class="fas fa-exclamation-triangle cs-text-warning" aria-hidden="true"></i>
+    {% elif service.state == "down" %}<i class="fas fa-times-circle text-danger" aria-hidden="true"></i>
+    {% else %}<i class="fas fa-question-circle text-muted" aria-hidden="true"></i>{% endif %}
+    <span class="font-weight-bold">{{ service.name }}</span>
+    <span class="text-muted">{% if service.state == "up" %}up{% elif service.state == "degraded" %}degraded{% elif service.state == "down" %}down{% else %}unknown{% endif %}{% if service.total > 1 %} ({{ service.up }} of {{ service.total }} responding){% endif %}</span>
+  </span>
+  {% endfor %}
+</div>
+
+{# ── Your work: scoped to the viewer ───────────────────────────────── #}
+<h2 class="h4 mt-5 mb-1">Your work</h2>
+<div class="cs-you">
+  <h3 class="h5 mb-0">Your jobs</h3>
+  <p class="text-muted small mb-2">Only jobs you submitted, across all your projects.</p>
+  <div class="row">
+    <div class="col-6 col-md mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ my_load.jobs_running|count }}</div><div class="cs-tile-label">Running jobs</div></div></div>
+    <div class="col-6 col-md mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ my_load.jobs_pending|count }}</div><div class="cs-tile-label">Pending jobs</div></div></div>
+    <div class="col-6 col-md mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ my_load.cpus_running|count }}</div><div class="cs-tile-label">CPUs in use</div></div></div>
+    <div class="col-6 col-md mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ my_load.cpus_pending|count }}</div><div class="cs-tile-label">CPUs requested by pending jobs</div></div></div>
+  </div>
+
+  <h3 class="h5 mt-2 mb-0">Your projects</h3>
+  <p class="text-muted small mb-2">Jobs from every member of each project, including yours.</p>
+  {% if projects %}
+  <div class="table-responsive">
+  <table class="table table-sm mb-0">
+    <thead>
+      <tr>
+        <th scope="col">Project</th>
+        <th scope="col" class="text-right">Running jobs</th>
+        <th scope="col" class="text-right">Pending jobs</th>
+        <th scope="col" class="text-right">CPUs in use</th>
+        <th scope="col" class="text-right">CPUs pending</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in projects %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td class="text-right">{{ row.jobs_running|count }}</td>
+        <td class="text-right">{{ row.jobs_pending|count }}</td>
+        <td class="text-right">{{ row.cpus_running|count }}</td>
+        <td class="text-right">{{ row.cpus_pending|count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="text-muted mb-0">You aren't an active member of any project.</p>
+  {% endif %}
+</div>
+
+{# ── Cluster: shared conditions ────────────────────────────────────── #}
+<h2 class="h4 mt-5 mb-1">Cluster</h2>
+<p class="text-muted small mb-2">Shared by everyone using the cluster.</p>
+
+{# ── Partitions ──────────────────────────────────────────────────────── #}
+<h3 class="h5 mt-3">Partitions</h3>
+{% if nodes %}
+<p><strong>{{ nodes.unavailable|count }}</strong> of {{ nodes.total|count }} nodes are down, draining, failed or in maintenance.</p>
+{% endif %}
+{% if partitions %}
+<div class="table-responsive">
+<table class="table table-sm">
+  <thead>
+    <tr>
+      <th scope="col">Partition</th>
+      <th scope="col">CPUs allocated, of available</th>
+      <th scope="col" class="text-right">Idle CPUs</th>
+      <th scope="col" class="text-right">Pending jobs</th>
+      <th scope="col">Pending jobs, last 24h</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in partitions %}
+    <tr>
+      <td>{{ row.name }}</td>
+      <td>
+        {% if row.cpus_allocated_percent is not None %}
+        <div class="d-flex align-items-center">
+          <div class="cs-meter flex-grow-1 mr-2" role="img" aria-label="{{ row.cpus_allocated_percent }}% of available CPUs allocated"><span style="width: {{ row.cpus_allocated_percent }}%"></span></div>
+          <span class="text-nowrap">{{ row.cpus_allocated|count }} / {{ row.cpus_usable|count }}</span>
+        </div>
+        {% else %}<span class="text-muted">—</span>{% endif %}
+      </td>
+      <td class="text-right">{{ row.cpus_idle|count }}</td>
+      <td class="text-right">{{ row.jobs_pending|count }}</td>
+      <td>{% if row.pending_trend %}<div class="cs-sparkline" data-cs-trend="partitions" data-cs-key="{{ row.name }}" data-cs-label="Pending jobs" data-cs-digits="0" role="img" aria-label="Pending jobs on {{ row.name }} over the last 24 hours"></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="text-muted small">Available CPUs are allocated plus idle; CPUs on down or drained nodes aren't counted. Idle CPUs don't guarantee that a job starts right away: QoS and account limits, the resources requested, and backfill scheduling all affect when jobs run.</p>
+{% else %}
+<p class="text-muted">No partition data.</p>
+{% endif %}
+
+{# ── GPUs ────────────────────────────────────────────────────────────── #}
+<h3 class="h5 mt-4">GPUs <span class="badge badge-warning align-middle">Approximate</span></h3>
+{% if gpus %}
+<p class="text-muted small">Cluster-wide, across all GPU partitions. GPUs on drained nodes are currently counted as idle, so idle GPUs may be overstated.</p>
+<div class="row">
+  <div class="col-6 col-md-3 mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ gpus.idle|count }}</div><div class="cs-tile-label">Idle</div></div></div>
+  <div class="col-6 col-md-3 mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ gpus.alloc|count }}</div><div class="cs-tile-label">Allocated{% if gpus.alloc_percent is not None %} ({{ gpus.alloc_percent }}% of available){% endif %}</div></div></div>
+  <div class="col-6 col-md-3 mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ gpus.other|count }}</div><div class="cs-tile-label">Unavailable (down)</div></div></div>
+  <div class="col-6 col-md-3 mb-3"><div class="cs-tile"><div class="cs-tile-value">{{ gpus.total|count }}</div><div class="cs-tile-label">Total</div></div></div>
+</div>
+<div id="cs-gpu-chart" class="cs-chart" role="img" aria-label="Allocated and idle GPUs over the last 24 hours"></div>
+{% else %}
+<p class="text-muted">No GPU data.</p>
+{% endif %}
+
+{# ── Scratch ─────────────────────────────────────────────────────────── #}
+<h3 class="h5 mt-4">Scratch</h3>
+{% if scratch %}
+<div class="row">
+  {% for item in scratch_items %}
+  <div class="col-12 col-md-6 mb-3"><div class="cs-tile">
+    <div class="d-flex justify-content-between align-items-baseline">
+      <span class="font-weight-bold">{{ item.label }}</span>
+      <span>
+        {% if item.percent is not None %}{{ item.percent }}% used{% else %}—{% endif %}
+        {% if item.level == "critical" %}<span class="badge badge-danger ml-1"><i class="fas fa-times-circle" aria-hidden="true"></i> Nearly full</span>
+        {% elif item.level == "warning" %}<span class="badge badge-warning ml-1"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Filling up</span>{% endif %}
+      </span>
+    </div>
+    {% if item.percent is not None %}
+    <div class="cs-meter mt-2{% if item.level == 'warning' %} cs-warning{% elif item.level == 'critical' %} cs-critical{% endif %}" role="img" aria-label="{{ item.label }}: {{ item.percent }}% used"><span style="width: {{ item.percent }}%"></span></div>
+    {% endif %}
+    {% if item.targets.over %}
+    <div class="small mt-2 {% if item.targets.level == 'critical' %}text-danger{% else %}cs-text-warning{% endif %}">
+      <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+      {{ item.targets.over }} of {{ item.targets.total }} {{ item.targets_noun }} are over {{ item.warning_percent }}% full; {{ item.targets_effect }}.
+    </div>
+    {% endif %}
+    {% if item.trend %}<div class="mt-2 d-flex align-items-center"><span class="cs-tile-label mr-2">Last 7 days</span><div class="cs-sparkline" data-cs-trend="scratch" data-cs-key="space" data-cs-label="Space used (%)" data-cs-digits="1" role="img" aria-label="Scratch space used over the last 7 days"></div></div>{% endif %}
+  </div></div>
+  {% endfor %}
+</div>
+<p class="text-muted small">Shared across all users. When scratch fills up, writes fail and jobs can crash; delete files you no longer need.</p>
+{% else %}
+<p class="text-muted">No scratch data.</p>
+{% endif %}
+
+{{ chart_data|json_script:"cs-chart-data" }}
+{% endif %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+{% if freshness.state == "fresh" %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/6.0.0/echarts.min.js" integrity="sha512-4/g9GAdOdTpUP2mKClpKsEzaK7FQNgMjq+No0rX8XZlfrCGtbi4r+T/p5fnacsEC3zIAmHKLJUL7sh3/yVA4OQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+(function () {
+  var root = document.querySelector(".cs-root");
+  var css = getComputedStyle(root);
+  var color = function (name) { return css.getPropertyValue(name).trim(); };
+  var data = JSON.parse(document.getElementById("cs-chart-data").textContent);
+  var charts = [];
+  var timeFormat = function (ms) {
+    return new Date(ms).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  };
+  var valueFormat = function (value, digits) {
+    if (value === null || value === undefined) { return "—"; }
+    return Number(value).toLocaleString([], {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  };
+
+  // Sparklines: one series, no axes, crosshair tooltip.
+  document.querySelectorAll(".cs-sparkline").forEach(function (el) {
+    var points = (data[el.dataset.csTrend] || {})[el.dataset.csKey] || [];
+    var digits = Number(el.dataset.csDigits);
+    var chart = echarts.init(el, null, {renderer: "svg"});
+    chart.setOption({
+      animation: false,
+      grid: {left: 2, right: 2, top: 4, bottom: 4},
+      xAxis: {type: "time", show: false},
+      yAxis: {type: "value", show: false, scale: true},
+      tooltip: {
+        trigger: "axis",
+        confine: true,
+        axisPointer: {type: "line", lineStyle: {color: color("--cs-muted")}},
+        formatter: function (params) {
+          var p = params[0];
+          return timeFormat(p.value[0]) + "<br>" + el.dataset.csLabel + ": <b>" + valueFormat(p.value[1], digits) + "</b>";
+        }
+      },
+      series: [{
+        type: "line", data: points, showSymbol: false, connectNulls: false,
+        lineStyle: {width: 2, color: color("--cs-muted")},
+        emphasis: {disabled: true}
+      }]
+    });
+    charts.push(chart);
+  });
+
+  // GPUs: allocated and idle, stacked, over 24h.
+  var gpuEl = document.getElementById("cs-gpu-chart");
+  if (gpuEl && data.gpus) {
+    var gpuChart = echarts.init(gpuEl, null, {renderer: "svg"});
+    var area = function (name, points, colorName) {
+      return {
+        name: name, type: "line", stack: "gpus", data: points, showSymbol: false,
+        lineStyle: {width: 2, color: color(colorName)},
+        itemStyle: {color: color(colorName)},
+        areaStyle: {color: color(colorName), opacity: 0.85},
+        emphasis: {focus: "series"}
+      };
+    };
+    gpuChart.setOption({
+      animation: false,
+      color: [color("--cs-series-1"), color("--cs-series-2")],
+      legend: {top: 0, right: 0, icon: "roundRect", textStyle: {color: "#212529"}},
+      grid: {left: 48, right: 16, top: 32, bottom: 28},
+      xAxis: {
+        type: "time",
+        axisLine: {lineStyle: {color: "#adb5bd"}},
+        axisLabel: {color: color("--cs-muted")},
+        splitLine: {show: false}
+      },
+      yAxis: {
+        type: "value", min: 0,
+        axisLabel: {color: color("--cs-muted")},
+        splitLine: {lineStyle: {color: "#e9ecef"}}
+      },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: {type: "line"},
+        formatter: function (params) {
+          var lines = [timeFormat(params[0].value[0])];
+          params.forEach(function (p) {
+            lines.push(p.marker + p.seriesName + ": <b>" + valueFormat(p.value[1], 0) + "</b>");
+          });
+          return lines.join("<br>");
+        }
+      },
+      series: [
+        area("Allocated", data.gpus.alloc, "--cs-series-1"),
+        area("Idle", data.gpus.idle, "--cs-series-2")
+      ]
+    });
+    charts.push(gpuChart);
+  }
+
+  window.addEventListener("resize", function () {
+    charts.forEach(function (chart) { chart.resize(); });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+###############################################################################
+# Docker role defaults
+# These apply to all hosts. Override in group_vars or host_vars.
+###############################################################################
+
+# Docker publishes separate EL repos for RHEL and for its rebuilds (Rocky,
+# Alma, CentOS).
+docker_repo_distro: "{{ 'rhel' if ansible_distribution == 'RedHat' else 'centos' }}"
+
+# docker-ce and containerd.io conflict with podman, buildah and runc from the
+# EL AppStream. Set to true to let dnf remove them, after checking that
+# nothing on the host uses podman (`podman ps -a`).
+docker_allowerasing: false
+
+# Contents of /etc/docker/daemon.json. Empty means leave Docker's defaults.
+# Set default-address-pools if Docker's 172.17.0.0/16 bridge would collide
+# with routes on the host (`ip route | grep -E '^172\.(1[6-9]|2[0-9]|3[01])\.'`):
+#
+# docker_daemon_config:
+#   default-address-pools:
+#     - base: 192.168.240.0/20
+#       size: 24
+#
+# If the root disk is small, also move Docker's storage to a dedicated data
+# volume before the first start, e.g. data-root: /data/docker. Images and
+# volumes otherwise fill the root disk (this happened on the LRC staging
+# analytics VM). Never use the Postgres volume (/var/lib/pgsql) or an NFS
+# mount (VAST); Docker's storage doesn't work on NFS.
+docker_daemon_config: {}

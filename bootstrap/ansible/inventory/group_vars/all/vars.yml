@@ -41,6 +41,7 @@ djangoprojname: coldfront
 db_host: localhost
 db_admin_user: admin
 redis_host: localhost
+victoriametrics_port: 8428  # victoriametrics role (container) and apache role (proxy)
 
 #------------------------------------------------------------------------------
 # Integration enable/disable flags
@@ -53,6 +54,7 @@ redis_host: localhost
 
 cloudflare_enabled: false     # lrc-prod overrides to true in host_vars
 install_billing_validation_package: false  # lrc-prod/lrc-staging override to true in host_vars
+victoriametrics_enabled: false  # cluster status plugin; see playbook-victoriametrics.yml
 
 enable_maintenance_mode: false
 

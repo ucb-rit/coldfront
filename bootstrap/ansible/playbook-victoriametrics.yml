@@ -1,0 +1,41 @@
+---
+# Install Docker, run VictoriaMetrics for the cluster status plugin, and
+# re-render the Apache vhost so the Prometheus remote_write path is proxied.
+#
+# Only hosts with victoriametrics_enabled: true are touched. Each one needs:
+#   host_vars/<host>/vars.yml:   victoriametrics_enabled: true
+#                                victoriametrics_write_allowed_ips: "{{ vault_victoriametrics_write_allowed_ips }}"
+#   host_vars/<host>/vault.yml:  vault_victoriametrics_write_allowed_ips: [<leaf Prometheus IP>]
+#                                vault_victoriametrics_write_password
+#
+# Run from bootstrap/ansible/ on the target server:
+#   ansible-playbook playbook-victoriametrics.yml --limit lrc-staging --vault-id lrc-staging@prompt
+#
+# Safe to re-run. Later deploys keep the write path, because
+# playbook-deploy.yml renders the same vhost template.
+
+- name: MyBRC/LRC User Portal - VictoriaMetrics
+  gather_facts: true
+  hosts: all
+  become: true
+  become_user: root
+  become_method: sudo
+
+  tasks:
+
+    - name: Skip hosts without VictoriaMetrics enabled
+      meta: end_host
+      when: not (victoriametrics_enabled | bool)
+
+    - name: Install Docker
+      include_role:
+        name: docker
+
+    - name: Run VictoriaMetrics
+      include_role:
+        name: victoriametrics
+
+    - name: Configure Apache
+      include_role:
+        name: apache
+        tasks_from: configure

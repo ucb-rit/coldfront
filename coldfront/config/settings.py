@@ -293,6 +293,12 @@ if "coldfront.plugins.analytics" in INSTALLED_APPS:
         "coldfront.plugins.analytics.context_processors.analytics_nav_visibility"
     )
 
+if "coldfront.plugins.cluster_status" in INSTALLED_APPS:
+    TEMPLATES[0]["OPTIONS"]["context_processors"].append(
+        "coldfront.plugins.cluster_status.context_processors."
+        "cluster_status_nav_visibility"
+    )
+
 VERSION = coldfront.__version__
 
 try:

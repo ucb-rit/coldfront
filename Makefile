@@ -5,7 +5,13 @@
 PROJECT ?= brc-dev
 
 COMPOSE_FILE = bootstrap/development/docker/docker-compose.yml
-COMPOSE      = docker compose -f $(COMPOSE_FILE) -p $(PROJECT)
+
+# Optional compose extensions, e.g. in local.mk: EXTENSIONS := victoriametrics
+# Each name loads bootstrap/development/docker/docker-compose.<name>_extension.yml.
+EXTENSIONS ?=
+EXTENSION_FILES = $(foreach e,$(EXTENSIONS),-f bootstrap/development/docker/docker-compose.$(e)_extension.yml)
+
+COMPOSE      = docker compose -f $(COMPOSE_FILE) $(EXTENSION_FILES) -p $(PROJECT)
 
 .PHONY: up up-d down restart logs shell db-shell setup build load-db check help
 

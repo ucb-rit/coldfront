@@ -1,0 +1,48 @@
+# Cluster status plugin in local development: a VictoriaMetrics for the
+# plugin to read, and a seeder that fills it with synthetic Slurm series from
+# the local database's users and projects, then writes a fresh sample every
+# minute. Use with the base file, e.g. EXTENSIONS := victoriametrics in
+# local.mk.
+x-cluster-status-env: &cluster-status-env
+  HPCS__PLUGIN_CLUSTER_STATUS_ENABLED: "true"
+  HPCS__PLUGIN_CLUSTER_STATUS_PROMETHEUS_URL: http://victoriametrics:8428
+
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=14d
+      - -httpListenAddr=:8428
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - victoriametrics-data:/storage
+    restart: unless-stopped
+
+  cluster-status-seeder:
+    image: coldfront-app-base:${IMAGE_TAG:-latest}
+    command: ["python3", "manage.py", "seed_cluster_status_dev_data", "--follow"]
+    environment:
+      <<: *cluster-status-env
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ../../..:/var/www/coldfront_app/coldfront
+    depends_on:
+      - victoriametrics
+      - db-postgres
+    # Retries until the database and VictoriaMetrics accept connections.
+    restart: unless-stopped
+
+  web:
+    environment: *cluster-status-env
+
+  app-shell:
+    environment: *cluster-status-env
+
+  qcluster:
+    environment: *cluster-status-env
+
+volumes:
+  victoriametrics-data:
+    external: false

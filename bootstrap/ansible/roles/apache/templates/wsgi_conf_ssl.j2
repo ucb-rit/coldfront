@@ -6,6 +6,15 @@ LoadModule headers_module modules/mod_headers.so
 LoadModule remoteip_module modules/mod_remoteip.so
 {% endif %}
 LoadModule ssl_module modules/mod_ssl.so
+{% if victoriametrics_enabled | bool %}
+# EL8 normally loads these from conf.modules.d/00-proxy.conf.
+<IfModule !proxy_module>
+LoadModule proxy_module modules/mod_proxy.so
+</IfModule>
+<IfModule !proxy_http_module>
+LoadModule proxy_http_module modules/mod_proxy_http.so
+</IfModule>
+{% endif %}
 
 WSGIPassAuthorization On
 
@@ -76,6 +85,26 @@ WSGIPassAuthorization On
             Require user {{ metrics_htpasswd_user }}
         </RequireAll>
     </Location>
+
+    {% if victoriametrics_enabled | bool %}
+    # Prometheus remote_write into the local VictoriaMetrics (cluster status
+    # plugin). Only this exact path is proxied: VictoriaMetrics serves its
+    # query API on the same port, and that must not be reachable from outside.
+    ProxyPassMatch "^{{ victoriametrics_write_path }}$" "http://127.0.0.1:{{ victoriametrics_port }}/api/v1/write"
+    <LocationMatch "^{{ victoriametrics_write_path }}$">
+        AuthType Basic
+        AuthName "Prometheus remote write"
+        AuthUserFile {{ htpasswd_file }}
+        <RequireAll>
+            <RequireAny>
+            {% for ip_range in victoriametrics_write_allowed_ips %}
+                Require ip {{ ip_range }}
+            {% endfor %}
+            </RequireAny>
+            Require user {{ victoriametrics_write_htpasswd_user }}
+        </RequireAll>
+    </LocationMatch>
+    {% endif %}
 
 </VirtualHost>
 

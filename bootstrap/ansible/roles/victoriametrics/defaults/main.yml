@@ -1,0 +1,19 @@
+###############################################################################
+# VictoriaMetrics role defaults
+# These apply to all hosts. Override in group_vars or host_vars.
+#
+# VictoriaMetrics holds the allowlisted Slurm series that leaf Prometheus
+# sends with remote_write, for the cluster status plugin. The data is
+# disposable: nothing else reads it, and it is not backed up.
+#
+# The gate flag (victoriametrics_enabled) and the port (victoriametrics_port)
+# live in group_vars/all because the apache role uses them too.
+###############################################################################
+
+# Open-source images are published for mainline releases only; LTS patch
+# releases are Enterprise-only images.
+victoriametrics_image: victoriametrics/victoria-metrics
+victoriametrics_version: v1.157.0
+
+victoriametrics_dir: /opt/victoriametrics
+victoriametrics_retention: 14d

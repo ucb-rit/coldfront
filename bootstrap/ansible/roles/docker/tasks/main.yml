@@ -1,0 +1,37 @@
+---
+# Install Docker CE and the compose plugin from Docker's EL repository.
+#
+# Published container ports bypass firewalld: Docker writes its own iptables
+# rules. Bind published ports to 127.0.0.1 unless they are meant to be public.
+
+- name: Add the Docker CE repository
+  get_url:
+    url: "https://download.docker.com/linux/{{ docker_repo_distro }}/docker-ce.repo"
+    dest: /etc/yum.repos.d/docker-ce.repo
+    mode: 0644
+
+- name: Install Docker CE packages
+  dnf:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    allowerasing: "{{ docker_allowerasing | bool }}"
+  vars:
+    ansible_python_interpreter: /usr/libexec/platform-python
+
+- name: Write the Docker daemon configuration
+  copy:
+    content: "{{ docker_daemon_config | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    mode: 0644
+  when: docker_daemon_config | length > 0
+  notify: Restart docker
+
+- name: Start and enable Docker
+  service:
+    name: docker
+    state: started
+    enabled: true

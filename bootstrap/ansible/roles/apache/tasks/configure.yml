@@ -1,12 +1,24 @@
 ---
 # Configure Apache: write the WSGI virtualhost config, optionally update the
-# htpasswd file for /metrics basic auth, grant the web server read access to
+# htpasswd file for /metrics and remote_write basic auth, grant the web server read access to
 # the application directory, then reload Apache.
 # Called from playbook-deploy.yml on every deploy, after the django role.
 
 - name: Set apache_num_processes based on number of CPUs
   set_fact:
     apache_num_processes: "{{ apache_num_processes | default(ansible_processor_vcpus | default(ansible_processor_count) | default(4)) }}"
+
+# The remote_write path must never be open to the internet, so refuse to
+# render it without both an IP allowlist and a password.
+- name: Require an IP allowlist and password for the remote_write path
+  assert:
+    that:
+      - victoriametrics_write_allowed_ips | length > 0
+      - vault_victoriametrics_write_password | default('') | length > 0
+    fail_msg: >-
+      victoriametrics_enabled is true, so set victoriametrics_write_allowed_ips
+      (from the host's vault) and vault_victoriametrics_write_password.
+  when: victoriametrics_enabled | bool
 
 - name: Create a WSGI configuration file from a template if SSL is disabled
   template:
@@ -32,6 +44,20 @@
   vars:
     ansible_python_interpreter: /usr/libexec/platform-python
   when: vault_metrics_htpasswd_password is defined and vault_metrics_htpasswd_password | length > 0
+
+- name: Create or update htpasswd entry for Prometheus remote_write
+  community.general.htpasswd:
+    path: "{{ htpasswd_file }}"
+    name: "{{ victoriametrics_write_htpasswd_user }}"
+    password: "{{ vault_victoriametrics_write_password }}"
+    crypt_scheme: bcrypt
+    owner: "{{ app_user }}"
+    group: apache
+    mode: 0640
+  vars:
+    ansible_python_interpreter: /usr/libexec/platform-python
+  no_log: true
+  when: victoriametrics_enabled | bool
 
 # Grant Apache read access to the application directory. Runs after the django
 # role has installed deps and collected static files so new files are covered.

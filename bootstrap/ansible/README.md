@@ -64,6 +64,36 @@ Provisioning is not yet covered — the provisioning roles have not been updated
 > [!WARNING]
 > Do not run `playbook.yml`. It is the legacy monolithic playbook and is disabled with a fail guard.
 
+## VictoriaMetrics (cluster status)
+
+`playbook-victoriametrics.yml` does three things on hosts with `victoriametrics_enabled: true`:
+
+- installs Docker
+- runs VictoriaMetrics in Compose, listening on `127.0.0.1` only
+- re-renders the Apache vhost so leaf Prometheus can `remote_write` to `victoriametrics_write_path`, behind basic auth and an IP allowlist
+
+Other hosts are skipped. Later deploys keep the write path, because `playbook-deploy.yml` renders the same vhost template.
+
+Before the first run, set these for the host:
+
+```yaml
+# host_vars/<host>/vars.yml
+victoriametrics_enabled: true
+victoriametrics_write_allowed_ips:
+  - <leaf Prometheus IP>
+```
+
+```bash
+ansible-vault edit inventory/host_vars/<host>/vault.yml --vault-id <host>@prompt
+# add: vault_victoriametrics_write_password: <password>
+```
+
+Then run it on the host:
+
+```bash
+ansible-playbook playbook-victoriametrics.yml --limit <host> --vault-id <host>@prompt
+```
+
 ## Dynamic settings
 
 Some configuration can be updated without a server restart (e.g., links to external resources). This is managed by `django-constance` and stored in Redis. To update, navigate to `/admin/constance/config/` in the portal and set the correct values.

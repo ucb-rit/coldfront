@@ -73,6 +73,11 @@ if (
 if "coldfront.plugins.analytics" in settings.INSTALLED_APPS:
     urlpatterns.append(path("analytics/", include("coldfront.plugins.analytics.urls")))
 
+if "coldfront.plugins.cluster_status" in settings.INSTALLED_APPS:
+    urlpatterns.append(
+        path("cluster-status/", include("coldfront.plugins.cluster_status.urls"))
+    )
+
 
 # Note: The feature flag generally abstracts away the check for whether the app
 # is installed. However, the app module is still resolved, which may be
