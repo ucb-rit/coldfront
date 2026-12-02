@@ -90,7 +90,9 @@ WSGIPassAuthorization On
     # Prometheus remote_write into the local VictoriaMetrics (cluster status
     # plugin). Only this exact path is proxied: VictoriaMetrics serves its
     # query API on the same port, and that must not be reachable from outside.
-    ProxyPassMatch "^{{ victoriametrics_write_path }}$" "http://127.0.0.1:{{ victoriametrics_port }}/api/v1/write"
+    # Without a backreference in the target, Apache appends the request path
+    # to it, so the empty group and $1 are needed.
+    ProxyPassMatch "^{{ victoriametrics_write_path }}()$" "http://127.0.0.1:{{ victoriametrics_port }}/api/v1/write$1"
     <LocationMatch "^{{ victoriametrics_write_path }}$">
         AuthType Basic
         AuthName "Prometheus remote write"
