@@ -65,7 +65,6 @@
         {% endfor %}
       </div>
     </td>
-    {% if can_show_all_qos %}
     <td class="pr-4">
       <div class="text-muted small">QoS</div>
       <div class="qos-toggle btn-group btn-group-sm" role="group" aria-label="Which QoSes to show">
@@ -81,7 +80,6 @@
         </a>
       </div>
     </td>
-    {% endif %}
   </tr>
 </table>
 <div id="wt-loading" class="alert alert-info py-2 d-none" role="status" aria-live="polite">
@@ -89,9 +87,7 @@
   Loading wait times&hellip; this can take a few seconds.
 </div>
 <p class="text-muted small mb-3">
-  {% if not can_show_all_qos %}
-  Showing the shared QoSes.
-  {% elif show_all_qos %}
+  {% if show_all_qos %}
   Showing every QoS, including condo and other per-group QoSes. Choose <strong>General</strong> for the shared QoSes only.
   {% else %}
   Showing the shared QoSes only. Condo and other per-group QoSes are hidden; choose <strong>All, including condos</strong> to see them.

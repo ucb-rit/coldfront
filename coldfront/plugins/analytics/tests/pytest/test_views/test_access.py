@@ -1,8 +1,9 @@
 """Component tests for analytics view access control.
 
-The queue wait time views are open to any logged-in user
-(WaitTimesAccessMixin). The other views are for superusers, staff and the
-analytics_viewers group (AnalyticsAccessMixin).
+The queue wait time views are for users with cluster access, plus
+superusers, staff and the analytics_viewers group (WaitTimesAccessMixin). The
+other views are for superusers, staff and analytics_viewers only
+(AnalyticsAccessMixin).
 """
 
 from django.urls import reverse
@@ -34,9 +35,21 @@ class TestAnalyticsAccessControl:
         assert response.status_code == 403
 
     @pytest.mark.parametrize("view_name", _WAIT_TIME_VIEWS)
-    def test_regular_user_gets_200_on_wait_times(self, regular_client, view_name):
+    def test_user_without_cluster_access_gets_403_on_wait_times(
+        self, regular_client, view_name
+    ):
         response = regular_client.get(reverse(view_name))
+        assert response.status_code == 403
+
+    @pytest.mark.parametrize("view_name", _WAIT_TIME_VIEWS)
+    def test_cluster_user_gets_200_on_wait_times(self, cluster_client, view_name):
+        response = cluster_client.get(reverse(view_name))
         assert response.status_code == 200
+
+    @pytest.mark.parametrize("view_name", _RESTRICTED_VIEWS)
+    def test_cluster_user_gets_403_on_restricted_views(self, cluster_client, view_name):
+        response = cluster_client.get(reverse(view_name))
+        assert response.status_code == 403
 
     @pytest.mark.parametrize("view_name", _ALL_VIEWS)
     def test_analytics_viewer_gets_200(self, viewer_client, view_name):
@@ -59,9 +72,14 @@ class TestAnalyticsAccessControl:
 class TestNavbar:
     URL = "analytics:cpu-queue-wait-times"
 
-    def test_regular_user_sees_cluster_but_not_reports(self, regular_client):
-        content = regular_client.get(reverse(self.URL)).content
+    def test_cluster_user_sees_cluster_but_not_reports(self, cluster_client):
+        content = cluster_client.get(reverse(self.URL)).content
         assert b'id="navbar-cluster"' in content
+        assert b'id="navbar-analytics"' not in content
+
+    def test_user_without_cluster_access_sees_neither(self, regular_client):
+        content = regular_client.get(reverse("home")).content
+        assert b'id="navbar-cluster"' not in content
         assert b'id="navbar-analytics"' not in content
 
     def test_viewer_sees_cluster_and_reports(self, viewer_client):
