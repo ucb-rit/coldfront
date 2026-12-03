@@ -259,10 +259,10 @@
 | coldfront/plugins/analytics/context\_processors.py                                                          |        3 |        0 |        0 |        0 |    100% |           |
 | coldfront/plugins/analytics/filters.py                                                                      |       44 |        0 |       22 |        0 |    100% |           |
 | coldfront/plugins/analytics/management/commands/refresh\_wait\_times\_cache.py                              |       12 |        0 |        0 |        0 |    100% |           |
-| coldfront/plugins/analytics/permissions.py                                                                  |       10 |        0 |        4 |        0 |    100% |           |
+| coldfront/plugins/analytics/permissions.py                                                                  |       11 |        0 |        6 |        0 |    100% |           |
 | coldfront/plugins/analytics/tasks.py                                                                        |       21 |        0 |        6 |        0 |    100% |           |
 | coldfront/plugins/analytics/urls.py                                                                         |        4 |        0 |        0 |        0 |    100% |           |
-| coldfront/plugins/analytics/views.py                                                                        |      155 |       20 |       16 |        5 |     85% |100, 193-194, 196, 207-208, 217-222, 229, 311-312, 314, 324-325, 330-335 |
+| coldfront/plugins/analytics/views.py                                                                        |      153 |       20 |       16 |        5 |     85% |99, 191-192, 194, 205-206, 215-220, 227, 309-310, 312, 322-323, 328-333 |
 | coldfront/plugins/analytics/wait\_times.py                                                                  |       49 |        1 |       12 |        1 |     97% |        91 |
 | coldfront/plugins/departments/admin.py                                                                      |       32 |        8 |        4 |        0 |     67% |20, 31-34, 68, 71, 74 |
 | coldfront/plugins/departments/apps.py                                                                       |        4 |        0 |        0 |        0 |    100% |           |
@@ -343,7 +343,7 @@
 | coldfront/plugins/xdmod/apps.py                                                                             |        3 |        3 |        0 |        0 |      0% |       1-5 |
 | coldfront/plugins/xdmod/management/commands/xdmod\_usage.py                                                 |      147 |      147 |       72 |        0 |      0% |     1-347 |
 | coldfront/plugins/xdmod/utils.py                                                                            |       84 |       84 |       12 |        0 |      0% |     1-135 |
-| **TOTAL**                                                                                                   | **26832** | **10510** | **6304** |  **634** | **58%** |           |
+| **TOTAL**                                                                                                   | **26831** | **10510** | **6306** |  **634** | **58%** |           |
 
 104 empty files skipped.
 
