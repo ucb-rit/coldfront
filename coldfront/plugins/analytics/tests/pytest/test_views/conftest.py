@@ -23,6 +23,14 @@ def regular_client(regular_user):
 
 
 @pytest.fixture
+def cluster_client(cluster_user):
+    """Client logged in as a user with cluster access."""
+    client = Client()
+    client.force_login(cluster_user)
+    return client
+
+
+@pytest.fixture
 def viewer_client(analytics_viewer):
     """Client logged in as an analytics_viewers group member."""
     client = Client()

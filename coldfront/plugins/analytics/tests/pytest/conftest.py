@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 import pytest
 
+from coldfront.core.user.tests.utils import grant_user_cluster_access_under_test_project
+
 User = get_user_model()
 
 
@@ -29,12 +31,24 @@ def analytics_viewers_group(db):
 
 @pytest.fixture
 def regular_user(db):
-    """Authenticated user with no special privileges."""
+    """Authenticated user with no special privileges and no cluster access."""
     return User.objects.create_user(
         username="regular",
         email="regular@example.com",
         password="pass",
     )
+
+
+@pytest.fixture
+def cluster_user(db):
+    """User with an active cluster account and no other privileges."""
+    user = User.objects.create_user(
+        username="cluster",
+        email="cluster@example.com",
+        password="pass",
+    )
+    grant_user_cluster_access_under_test_project(user)
+    return user
 
 
 @pytest.fixture
