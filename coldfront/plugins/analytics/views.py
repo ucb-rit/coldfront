@@ -14,7 +14,6 @@ from coldfront.plugins.analytics.filters import (
     deployment_partition_clause,
 )
 from coldfront.plugins.analytics.permissions import (
-    user_can_view_all_qos_wait_times,
     user_can_view_analytics,
     user_can_view_wait_times,
 )
@@ -108,7 +107,8 @@ class AnalyticsAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
 
 
 class WaitTimesAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
-    """Allow any authenticated user."""
+    """Allow users with cluster access, superusers, staff, and members of
+    'analytics_viewers'."""
 
     def test_func(self):
         return user_can_view_wait_times(self.request.user)
@@ -133,11 +133,9 @@ class _QueueWaitTimesView(WaitTimesAccessMixin, TemplateView):
         if days not in wait_times.DAYS:
             days = 30
 
-        can_show_all_qos = user_can_view_all_qos_wait_times(self.request.user)
-        show_all_qos = can_show_all_qos and self.request.GET.get("show_all_qos") == "1"
+        show_all_qos = self.request.GET.get("show_all_qos") == "1"
 
         context["page_title"] = self.page_title
-        context["can_show_all_qos"] = can_show_all_qos
         context["days"] = days
         context["min_jobs"] = wait_times.MIN_JOBS
         context["valid_days"] = list(wait_times.DAYS)

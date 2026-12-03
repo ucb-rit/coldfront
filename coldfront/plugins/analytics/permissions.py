@@ -1,16 +1,16 @@
+from coldfront.core.allocation.utils import has_cluster_access
+
+
 def user_can_view_wait_times(user):
-    """Return True if user may access the queue wait time pages.
+    """Return True if user may access the queue wait time pages: users with
+    cluster access, plus those who may view analytics.
 
-    These show only partition and QoS aggregates, so any authenticated user
-    may see them.
+    The pages show only partition and QoS aggregates, which cluster users can
+    also get from Slurm.
     """
-    return user.is_authenticated
-
-
-def user_can_view_all_qos_wait_times(user):
-    """Return True if user may see every QoS on the wait time pages, including
-    condo and other per-group QoSes. Others see the shared QoSes only."""
-    return user_can_view_analytics(user)
+    if not user.is_authenticated:
+        return False
+    return has_cluster_access(user) or user_can_view_analytics(user)
 
 
 def user_can_view_analytics(user):

@@ -15,9 +15,14 @@ def _context(user):
 
 @pytest.mark.component
 class TestAnalyticsNavVisibility:
-    def test_regular_user_sees_wait_times_only(self, regular_user):
-        context = _context(regular_user)
+    def test_cluster_user_sees_wait_times_only(self, cluster_user):
+        context = _context(cluster_user)
         assert context["WAIT_TIMES_VISIBLE"] is True
+        assert context["ANALYTICS_VISIBLE"] is False
+
+    def test_user_without_cluster_access_sees_neither(self, regular_user):
+        context = _context(regular_user)
+        assert context["WAIT_TIMES_VISIBLE"] is False
         assert context["ANALYTICS_VISIBLE"] is False
 
     def test_viewer_sees_both(self, analytics_viewer):
