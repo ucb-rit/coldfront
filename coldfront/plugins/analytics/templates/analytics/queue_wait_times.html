@@ -4,6 +4,9 @@
 {% block title %}{{ page_title|default:"Queue Wait Times" }}{% endblock %}
 
 {% block head %}
+{# RowGroup for the detail table; base.html loads DataTables 1.10.19 before this. #}
+<link href="https://cdn.datatables.net/rowgroup/1.1.1/css/rowGroup.bootstrap4.min.css" rel="stylesheet" />
+<script src="https://cdn.datatables.net/rowgroup/1.1.1/js/dataTables.rowGroup.min.js"></script>
 <style>
   .qos-label { font-family: monospace; }
 
@@ -44,6 +47,9 @@
 
   /* Prevent header text from wrapping into sort-arrow space */
   #wait-times-table thead th { white-space: nowrap; }
+  /* Partition group headers (DataTables RowGroup). */
+  #wait-times-table tr.dtrg-group td { font-family: monospace; font-weight: 600; background: #f1f3f5; }
+  #wait-times-table td.qos-label { padding-left: 1.5rem; }
 </style>
 {% endblock %}
 
@@ -168,11 +174,12 @@
         <tbody>
           {% for row in rows %}
           <tr>
-            <td class="qos-label">{{ row.partition }}</td>
+            <td>{{ row.partition }}</td>
             <td class="qos-label">{{ row.qos }}</td>
             <td class="text-right">{{ row.jobs }}</td>
-            <td class="text-right">{{ row.p50_display }}</td>
-            <td class="text-right">{{ row.p90_display }}</td>
+            {# Sort on minutes, not on the display text ("11h 37m" < "27m" as text). #}
+            <td class="text-right" data-order="{{ row.p50_wait_min }}">{{ row.p50_display }}</td>
+            <td class="text-right" data-order="{{ row.p90_wait_min }}">{{ row.p90_display }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -451,11 +458,24 @@
       function(d) { return d.jobs; }, jobsTooltip);
     drawLegend('jobs-legend', 'jobs-legend-max', jobsColor, maxJobs, fmtJobs);
 
+    // Each partition appears once, as a group header, with its QoS rows under
+    // it. Sorting applies within each partition. The filter matches partition
+    // or QoS names.
     $('#wait-times-table').DataTable({
-      paging:    false,
-      searching: false,
-      info:      false,
-      order:     [[3, 'desc']]
+      paging:     false,
+      searching:  true,
+      info:       true,
+      order:      [[3, 'desc']],
+      orderFixed: [[0, 'asc']],
+      columnDefs: [{ targets: 0, visible: false }],
+      rowGroup:   { dataSrc: 0 },
+      language: {
+        search:       'Filter by partition or QoS:',
+        info:         'Showing _TOTAL_ of _MAX_ partition/QoS rows',
+        infoFiltered: '',
+        infoEmpty:    'No rows',
+        zeroRecords:  'No partition or QoS matches the filter.'
+      }
     });
 
     $('.metric-toggle .btn').on('click', function() {
