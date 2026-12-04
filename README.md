@@ -33,7 +33,7 @@
 | coldfront/core/account/adapter.py                                                                           |       10 |        5 |        4 |        0 |     36% |     13-17 |
 | coldfront/core/account/admin.py                                                                             |       44 |        5 |       12 |        0 |     91% |     54-62 |
 | coldfront/core/account/apps.py                                                                              |        6 |        0 |        0 |        0 |    100% |           |
-| coldfront/core/account/urls.py                                                                              |       18 |        0 |       12 |        0 |    100% |           |
+| coldfront/core/account/urls.py                                                                              |       19 |        0 |       12 |        0 |    100% |           |
 | coldfront/core/account/utils/login\_activity.py                                                             |       44 |        3 |        4 |        2 |     90% | 60-61, 77 |
 | coldfront/core/account/utils/queries.py                                                                     |       34 |        8 |        8 |        0 |     81% |     25-32 |
 | coldfront/core/allocation/admin.py                                                                          |      262 |       93 |       44 |        0 |     55% |143, 146, 149, 152-155, 158-162, 165-169, 172-178, 202, 212-222, 271-274, 277, 280, 283-284, 292, 295, 298-301, 304-308, 311-315, 367, 370, 373, 376-377, 380, 383-386, 389-393, 396-400, 403, 406, 410, 431, 440-450, 478, 481, 484-485, 546, 549, 552-553, 561, 564, 567, 570-573, 576-580, 608, 611, 614, 638 |
@@ -343,7 +343,7 @@
 | coldfront/plugins/xdmod/apps.py                                                                             |        3 |        3 |        0 |        0 |      0% |       1-5 |
 | coldfront/plugins/xdmod/management/commands/xdmod\_usage.py                                                 |      147 |      147 |       72 |        0 |      0% |     1-347 |
 | coldfront/plugins/xdmod/utils.py                                                                            |       84 |       84 |       12 |        0 |      0% |     1-135 |
-| **TOTAL**                                                                                                   | **26831** | **10510** | **6306** |  **634** | **58%** |           |
+| **TOTAL**                                                                                                   | **26832** | **10510** | **6306** |  **634** | **58%** |           |
 
 104 empty files skipped.
 
