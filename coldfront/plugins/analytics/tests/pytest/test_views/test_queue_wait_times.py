@@ -153,6 +153,19 @@ class TestCpuQueueWaitTimesView:
             0
         ].keys()
 
+    def test_detail_table_sorts_on_minutes_and_groups_by_partition(
+        self, cluster_client, brc_infra
+    ):
+        brc_infra["cursor"].fetchall.return_value = [
+            ("savio2", "savio_normal", 100, 697.1, 1440.0),
+            ("savio2", "savio_debug", 50, 2.0, None),
+        ]
+        content = cluster_client.get(reverse(self.URL)).content.decode()
+        # Sort keys are minutes, so "11h 37m" doesn't sort before "27m" as text.
+        assert 'data-order="697.1"' in content
+        assert 'data-order="2.0"' in content
+        assert "dataTables.rowGroup" in content
+
     def test_none_wait_time_displayed_as_na(self, cluster_client, brc_infra):
         brc_infra["cursor"].fetchall.return_value = [
             ("savio2", "savio_normal", 5, None, None)
