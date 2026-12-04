@@ -1,0 +1,8 @@
+{% extends "account/base.html" %}
+{% comment %}
+  Override allauth's base so that socialaccount management pages (e.g.,
+  socialaccount/connections.html) render with the portal's layout instead of
+  allauth's. allauth's templates set head_title, while the project's set title.
+{% endcomment %}
+
+{% block title %}{% block head_title %}{% endblock %}{% endblock %}
