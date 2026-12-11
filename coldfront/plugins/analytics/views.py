@@ -1,22 +1,31 @@
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import logging
+from urllib.parse import quote
 
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import OperationalError, connection
+from django.shortcuts import get_object_or_404
+from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
-from coldfront.plugins.analytics import wait_times
+from coldfront.core.project.models import Project
+from coldfront.plugins.analytics import analytics_api, wait_times
 from coldfront.plugins.analytics.filters import (
     cluster_tag,
     deployment_partition_clause,
 )
 from coldfront.plugins.analytics.permissions import (
     user_can_view_analytics,
+    user_can_view_project_member_usage,
+    user_can_view_project_usage,
     user_can_view_wait_times,
 )
+from coldfront.plugins.analytics.service_units import project_service_units
 
 logger = logging.getLogger(__name__)
 
@@ -341,4 +350,201 @@ class TopUsageView(AnalyticsAccessMixin, TemplateView):
         }
         cache.set(cache_key, payload, CACHE_TTL)
         context.update(payload)
+        return context
+
+
+# Job outcomes, in display order, with their colors.
+_OUTCOMES = [
+    ("completed", "Completed", "#28a745"),
+    ("failed", "Failed", "#dc3545"),
+    ("timeout", "Timed out", "#fd7e14"),
+    ("out_of_memory", "Out of memory", "#6f42c1"),
+    ("preempted", "Preempted", "#17a2b8"),
+    ("cancelled", "Cancelled", "#6c757d"),
+    ("node_fail", "Node failure", "#343a40"),
+    ("other", "Other", "#adb5bd"),
+]
+
+# Fields summed over the window, for the totals.
+_SUMMED = (
+    "jobs",
+    "cpu_hours",
+    "gpu_hours",
+    "cpu_only_alloc_hours",
+    "cpu_only_used_hours",
+)
+
+# A member's CPU efficiency is shown from this many allocated CPU-hours; below
+# it, a single short job decides the figure.
+MEMBER_EFFICIENCY_MIN_CPU_HOURS = 10
+
+
+def _last_months(n):
+    """The last n calendar months (UTC) as 'YYYY-MM', oldest first, ending
+    with the current month."""
+    now = datetime.now(timezone.utc)
+    index = now.year * 12 + now.month - 1
+    return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(index - n + 1, index + 1)]
+
+
+def _sum(rows, field):
+    return sum(row.get(field) or 0 for row in rows)
+
+
+def _pct(part, whole):
+    return round(100 * part / whole) if whole else 0
+
+
+class ProjectUsageView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
+    """A project's measured usage and job outcomes and, for its PIs and
+    managers, the same per member. Read from the analytics API.
+    Visible to anyone who may view the project."""
+
+    template_name = "analytics/project_usage.html"
+    # Longer windows can exceed the client timeout.
+    valid_months = (12, 24)
+
+    @cached_property
+    def project(self):
+        # Looked up after the login check, so anonymous visitors can't probe
+        # which projects exist.
+        return get_object_or_404(Project, pk=self.kwargs["pk"])
+
+    def test_func(self):
+        return user_can_view_project_usage(self.request.user, self.project)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            months_n = int(self.request.GET.get("months", 12))
+        except ValueError:
+            months_n = 12
+        if months_n not in self.valid_months:
+            months_n = 12
+        context.update(
+            project=self.project, months_n=months_n, valid_months=self.valid_months
+        )
+
+        can_see_members = user_can_view_project_member_usage(
+            self.request.user, self.project
+        )
+        service_units = project_service_units(
+            self.project, include_members=can_see_members
+        )
+        context["service_units"] = service_units
+
+        name = quote(self.project.name, safe="")
+        try:
+            # Each can take the API seconds; run them together.
+            # Only PIs and managers get the per-member figures.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                usage_f = pool.submit(
+                    analytics_api.get,
+                    f"/v1/projects/{name}/usage/monthly",
+                    months=months_n,
+                )
+                users_f = (
+                    pool.submit(
+                        analytics_api.get,
+                        f"/v1/projects/{name}/usage/by-user",
+                        months=months_n,
+                    )
+                    if can_see_members
+                    else None
+                )
+                usage = usage_f.result()
+                by_user = users_f.result() if users_f else {"data": []}
+        except analytics_api.ApiUnavailable:
+            context["error"] = (
+                "Usage data is temporarily unavailable. Please try again later."
+            )
+            return context
+
+        months = _last_months(months_n)
+        rows = usage["data"]
+        by_month = {row["month"]: row for row in rows}
+        totals = {field: _sum(rows, field) for field in _SUMMED}
+
+        members = []
+        if can_see_members:
+            users = by_user["data"]
+            names = {
+                u.username: (u.get_full_name() or u.username)
+                for u in User.objects.filter(
+                    username__in=[r["username"] for r in users]
+                )
+            }
+            for row in users:
+                alloc = row.get("cpu_only_alloc_hours") or 0
+                finished = sum(
+                    row.get(f) or 0
+                    for f in ("completed", "failed", "timeout", "out_of_memory")
+                )
+                problems = sum(
+                    row.get(f) or 0 for f in ("failed", "timeout", "out_of_memory")
+                )
+                members.append(
+                    {
+                        "name": names.get(row["username"], row["username"]),
+                        "username": row["username"],
+                        "jobs": row["jobs"],
+                        "cpu_hours": row.get("cpu_hours") or 0,
+                        "share": _pct(row.get("cpu_hours") or 0, totals["cpu_hours"]),
+                        "cpu_efficiency": (
+                            _pct(row.get("cpu_only_used_hours") or 0, alloc)
+                            if alloc >= MEMBER_EFFICIENCY_MIN_CPU_HOURS
+                            else None
+                        ),
+                        "time_use": (
+                            round(row["median_time_efficiency"] * 100)
+                            if row.get("median_time_efficiency") is not None
+                            else None
+                        ),
+                        "problem_pct": _pct(problems, finished) if finished else None,
+                        "preempted_pct": _pct(row.get("preempted") or 0, row["jobs"]),
+                        "service_units": service_units.get("members", {}).get(
+                            row["username"]
+                        ),
+                    }
+                )
+
+        def rate_series(field):
+            return [
+                _pct(by_month[m].get(field) or 0, by_month[m]["jobs"])
+                if m in by_month
+                else None
+                for m in months
+            ]
+
+        chart = {
+            "labels": [_month_label(m) for m in months],
+            "cpu_hours": [by_month.get(m, {}).get("cpu_hours") for m in months],
+            "gpu_hours": [by_month.get(m, {}).get("gpu_hours") for m in months],
+            "outcomes": [
+                {"label": label, "backgroundColor": color, "data": rate_series(field)}
+                for field, label, color in _OUTCOMES
+            ],
+        }
+        as_of = usage.get("as_of")
+        alloc = totals["cpu_only_alloc_hours"]
+        context.update(
+            has_data=bool(rows),
+            has_gpu=totals["gpu_hours"] > 0,
+            totals=totals,
+            cpu_efficiency_pct=(
+                _pct(totals["cpu_only_used_hours"], alloc) if alloc else None
+            ),
+            can_see_members=can_see_members,
+            members=members,
+            member_efficiency_min_cpu_hours=MEMBER_EFFICIENCY_MIN_CPU_HOURS,
+            as_of=(
+                datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else None
+            ),
+            chart=chart,
+            table=[
+                {"label": _month_label(m), "usage": by_month[m]}
+                for m in reversed(months)
+                if m in by_month
+            ],
+        )
         return context

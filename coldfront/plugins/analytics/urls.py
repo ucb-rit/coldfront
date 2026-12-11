@@ -1,9 +1,11 @@
 from django.urls import path
+from flags.urls import flagged_path
 
 from .views import (
     CpuQueueWaitTimesView,
     GpuQueueWaitTimesView,
     MonthlyJobCountsView,
+    ProjectUsageView,
     TopUsageView,
 )
 
@@ -24,4 +26,10 @@ urlpatterns = [
         "monthly-job-counts/", MonthlyJobCountsView.as_view(), name="monthly-job-counts"
     ),
     path("top-usage/", TopUsageView.as_view(), name="top-usage"),
+    flagged_path(
+        "PROJECT_USAGE_ENABLED",
+        "projects/<int:pk>/usage/",
+        ProjectUsageView.as_view(),
+        name="project-usage",
+    ),
 ]

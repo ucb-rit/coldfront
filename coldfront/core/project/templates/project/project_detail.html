@@ -2,6 +2,7 @@
 {% load crispy_forms_tags %}
 {% load humanize %}
 {% load static %}
+{% load feature_flags %}
 
 
 {% block title %}
@@ -28,7 +29,14 @@ Project Detail
 
 
 <div class="mb-3">
-<h1 class="text-justify">{{ project.name }}</h1> <hr>
+{% flag_enabled 'PROJECT_USAGE_ENABLED' as project_usage_enabled %}
+<h1 class="text-justify">{{ project.name }}
+  {% if project_usage_enabled %}
+    <a class="btn btn-outline-primary float-right" href="{% url 'analytics:project-usage' project.pk %}">
+      <i class="fas fa-chart-bar" aria-hidden="true"></i> Usage
+    </a>
+  {% endif %}
+</h1> <hr>
 </div>
 
 {% if project.status.name != 'Archived' and is_allowed_to_update_project %}

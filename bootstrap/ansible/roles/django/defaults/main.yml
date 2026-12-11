@@ -61,6 +61,9 @@ flag_dev_auth_enabled: False
 flag_sso_enabled: True
 flag_renewal_survey_enabled: True
 flag_multiple_email_addresses_allowed: False
+# Needs plugin_analytics_enabled, plugin_analytics_api_url and, in the vault,
+# vault_plugin_analytics_api_key.
+flag_project_usage_enabled: False
 
 #------------------------------------------------------------------------------
 # Plugin: hardware_procurements (disabled everywhere by default)

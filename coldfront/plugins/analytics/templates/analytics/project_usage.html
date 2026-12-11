@@ -1,0 +1,307 @@
+{% extends "common/base.html" %}
+{% load humanize %}
+
+{% block title %}Usage: {{ project.name }}{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  .chart-wrap { position: relative; height: 280px; }
+  .stat-value { font-size: 1.6rem; font-weight: 600; }
+  .window-toggle .btn { min-width: 56px; }
+  details > summary { cursor: pointer; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="mb-3">
+  <h1 class="text-justify">{{ project.name }}: Usage</h1>
+  <a href="{% url 'project-detail' project.pk %}"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to project</a>
+  <hr>
+</div>
+
+<div class="d-flex justify-content-between align-items-end mb-3">
+  <div>
+    <div class="text-muted small">Window</div>
+    <div class="window-toggle btn-group btn-group-sm" role="group">
+      {% for m in valid_months %}
+      <a href="?months={{ m }}"
+         class="btn {% if m == months_n %}btn-primary{% else %}btn-outline-primary{% endif %}">
+        {{ m }}mo
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% if as_of %}
+  <div class="text-muted small">Slurm data through {{ as_of|date:"N j, Y, g:i A" }}</div>
+  {% endif %}
+</div>
+
+{% if service_units %}
+<div class="card mb-4">
+  <div class="card-header">Service units, current allocation period</div>
+  <div class="card-body">
+    {% if service_units.status %}
+      <p class="mb-0">{{ service_units.status }}</p>
+    {% else %}
+      <div class="row">
+        <div class="col-md-4 mb-2">
+          <div class="text-muted small">Used</div>
+          <div class="stat-value">{{ service_units.used|floatformat:0|intcomma }}</div>
+        </div>
+        <div class="col-md-4 mb-2">
+          <div class="text-muted small">Allowance</div>
+          <div class="stat-value">{{ service_units.allowance|floatformat:0|intcomma }}</div>
+        </div>
+        {% if service_units.used_pct is not None %}
+        <div class="col-md-4 mb-2">
+          <div class="text-muted small">Share used</div>
+          <div class="stat-value">{{ service_units.used_pct }}%</div>
+        </div>
+        {% endif %}
+      </div>
+      {% if service_units.used_pct is not None %}
+      <div class="progress mb-2" style="height: 10px;" role="progressbar"
+           aria-valuenow="{{ service_units.used_pct }}" aria-valuemin="0" aria-valuemax="100"
+           aria-label="Share of service units used">
+        <div class="progress-bar" style="width: {{ service_units.used_pct }}%"></div>
+      </div>
+      {% endif %}
+      <p class="text-muted small mb-0">
+        Period {{ service_units.start|date:"N j, Y" }} to {{ service_units.end|date:"N j, Y" }}{% if service_units.elapsed_pct is not None %}, {{ service_units.elapsed_pct }}% elapsed{% endif %}.
+        As recorded by this portal.
+      </p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="alert alert-warning">
+  <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> {{ error }}
+</div>
+{% elif not has_data %}
+<div class="alert alert-info">
+  No jobs ran under this project in the last {{ months_n }} months.
+</div>
+{% else %}
+
+<div class="row mb-3">
+  <div class="col-md-3 col-6 mb-2">
+    <div class="text-muted small">Jobs</div>
+    <div class="stat-value">{{ totals.jobs|intcomma }}</div>
+  </div>
+  <div class="col-md-3 col-6 mb-2">
+    <div class="text-muted small">CPU-hours</div>
+    <div class="stat-value">{{ totals.cpu_hours|floatformat:0|intcomma }}</div>
+  </div>
+  {% if has_gpu %}
+  <div class="col-md-3 col-6 mb-2">
+    <div class="text-muted small">GPU-hours</div>
+    <div class="stat-value">{{ totals.gpu_hours|floatformat:0|intcomma }}</div>
+  </div>
+  {% endif %}
+  {% if cpu_efficiency_pct is not None %}
+  <div class="col-md-3 col-6 mb-2">
+    <div class="text-muted small">CPU efficiency <i class="fas fa-info-circle" title="CPU time used by CPU-only jobs as a share of the CPU time allocated to them" aria-label="CPU time used by CPU-only jobs as a share of the CPU time allocated to them"></i></div>
+    <div class="stat-value">{{ cpu_efficiency_pct }}%</div>
+  </div>
+  {% endif %}
+</div>
+
+{% if can_see_members %}
+<div class="card border-primary mt-4 mb-4">
+  <div class="card-header bg-primary text-white">
+    By member
+    <span class="small font-italic">(visible to PIs and managers)</span>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive">
+      <table class="table table-hover table-sm mb-0">
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th class="text-right">CPU-hours</th>
+            <th class="text-right">Share</th>
+            <th class="text-right">Jobs</th>
+            <th class="text-right">CPU efficiency</th>
+            <th class="text-right">Time limit used</th>
+            <th class="text-right">Failed, timed out or out of memory</th>
+            <th class="text-right">Preempted</th>
+            {% if service_units.members %}<th class="text-right">SUs used this period</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in members %}
+          <tr>
+            <td>{{ m.name }} <span class="text-muted small">{{ m.username }}</span></td>
+            <td class="text-right">{{ m.cpu_hours|floatformat:0|intcomma }}</td>
+            <td class="text-right">{{ m.share }}%</td>
+            <td class="text-right">{{ m.jobs|intcomma }}</td>
+            <td class="text-right">
+              {% if m.cpu_efficiency is None %}&ndash;{% else %}
+                {{ m.cpu_efficiency }}%
+              {% endif %}
+            </td>
+            <td class="text-right">{% if m.time_use is None %}&ndash;{% else %}{{ m.time_use }}%{% endif %}</td>
+            <td class="text-right">
+              {% if m.problem_pct is None %}&ndash;{% else %}
+                {{ m.problem_pct }}%
+              {% endif %}
+            </td>
+            <td class="text-right">{{ m.preempted_pct }}%</td>
+            {% if service_units.members %}<td class="text-right">{% if m.service_units is None %}&ndash;{% else %}{{ m.service_units|floatformat:0|intcomma }}{% endif %}</td>{% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-muted small mt-2 mb-0">
+      <strong>CPU efficiency:</strong> CPU time used by CPU-only jobs as a
+      share of the CPU time allocated to them; shown from
+      {{ member_efficiency_min_cpu_hours }} allocated CPU-hours.
+      <strong>Time limit used:</strong> the median completed job's run time
+      as a share of its requested time limit.
+      <strong>Failed, timed out or out of memory:</strong> as a share of jobs
+      that completed, failed, timed out or ran out of memory.
+    </p>
+  </div>
+</div>
+{% endif %}
+
+<div class="row mt-4">
+  <div class="col-lg-6 mb-4">
+    <div class="card border-primary h-100">
+      <div class="card-header bg-primary text-white">CPU-hours per month</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="cpu-hours-chart" aria-label="CPU-hours per month" role="img"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6 mb-4">
+    <div class="card border-primary h-100">
+      <div class="card-header bg-primary text-white">How jobs ended, share per month</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="outcomes-chart" aria-label="How jobs ended, share per month" role="img"></canvas></div>
+      </div>
+    </div>
+  </div>
+  {% if has_gpu %}
+  <div class="col-lg-6 mb-4">
+    <div class="card border-primary h-100">
+      <div class="card-header bg-primary text-white">GPU-hours per month</div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="gpu-hours-chart" aria-label="GPU-hours per month" role="img"></canvas></div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<details class="mb-4">
+  <summary>Show monthly numbers</summary>
+  <div class="table-responsive mt-2">
+    <table class="table table-bordered table-sm">
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th class="text-right">Jobs</th>
+          <th class="text-right">Users</th>
+          <th class="text-right">CPU-hours</th>
+          {% if has_gpu %}<th class="text-right">GPU-hours</th>{% endif %}
+          <th class="text-right">Completed</th>
+          <th class="text-right">Failed</th>
+          <th class="text-right">Timed out</th>
+          <th class="text-right">Out of memory</th>
+          <th class="text-right">Preempted</th>
+          <th class="text-right">Cancelled</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in table %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td class="text-right">{{ row.usage.jobs|intcomma }}</td>
+          <td class="text-right">{{ row.usage.users }}</td>
+          <td class="text-right">{{ row.usage.cpu_hours|floatformat:0|intcomma }}</td>
+          {% if has_gpu %}<td class="text-right">{{ row.usage.gpu_hours|floatformat:0|intcomma }}</td>{% endif %}
+          <td class="text-right">{{ row.usage.completed|intcomma }}</td>
+          <td class="text-right">{{ row.usage.failed|intcomma }}</td>
+          <td class="text-right">{{ row.usage.timeout|intcomma }}</td>
+          <td class="text-right">{{ row.usage.out_of_memory|intcomma }}</td>
+          <td class="text-right">{{ row.usage.preempted|intcomma }}</td>
+          <td class="text-right">{{ row.usage.cancelled|intcomma }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+
+{{ chart|json_script:"usage-chart-data" }}
+{% endif %}
+{% endblock %}
+
+{% block javascript %}
+<script>
+  $("#navbar-main > ul > li.active").removeClass("active");
+
+  (function () {
+    var el = document.getElementById("usage-chart-data");
+    if (!el) return;
+    var data = JSON.parse(el.textContent);
+
+    function fmtN(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+      return n.toString();
+    }
+
+    function barChart(id, label, values, color) {
+      var canvas = document.getElementById(id);
+      if (!canvas) return;
+      new Chart(canvas, {
+        type: "bar",
+        data: {
+          labels: data.labels,
+          datasets: [{ label: label, data: values, backgroundColor: color, borderRadius: 4 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { callback: fmtN } } }
+        }
+      });
+    }
+
+    barChart("cpu-hours-chart", "CPU-hours", data.cpu_hours, "#4e79a7");
+    barChart("gpu-hours-chart", "GPU-hours", data.gpu_hours, "#59a14f");
+
+    new Chart(document.getElementById("outcomes-chart"), {
+      type: "bar",
+      data: { labels: data.labels, datasets: data.outcomes },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { stacked: true },
+          y: { stacked: true, min: 0, max: 100,
+               ticks: { callback: function (v) { return v + "%"; } } }
+        },
+        plugins: {
+          legend: { position: "bottom", labels: { boxWidth: 12 } },
+          tooltip: {
+            callbacks: {
+              label: function (item) {
+                return item.dataset.label + ": " + (item.parsed.y == null ? "n/a" : item.parsed.y + "%");
+              }
+            }
+          }
+        }
+      }
+    });
+  })();
+</script>
+{% endblock %}

@@ -381,6 +381,20 @@ FLAGS = {
             ),
         },
     ],
+    "PROJECT_USAGE_ENABLED": [
+        {
+            "condition": "boolean",
+            "value": env.bool(
+                "DJANGO_FLAGS__PROJECT_USAGE_ENABLED_VALUE", default=False
+            ),
+            "required": True,
+        },
+        {
+            "condition": "app installed",
+            "value": "coldfront.plugins.analytics",
+            "required": True,
+        },
+    ],
     "RENEWAL_SURVEY_ENABLED": [
         {
             "condition": "boolean",
@@ -451,6 +465,13 @@ if FLAGS["DEV_AUTH_ENABLED"][0]["value"] and not DEBUG:
 
 if env.bool("HPCS__PLUGIN_ANALYTICS_ENABLED", default=False):
     EXTRA_EXTRA_APPS += ["coldfront.plugins.analytics"]
+
+    # The analytics API, which the project usage pages read from.
+    if FLAGS["PROJECT_USAGE_ENABLED"][0]["value"]:
+        # Base URL of the API (e.g. https://analytics.example.org).
+        ANALYTICS_API_URL = env.str("HPCS__PLUGIN_ANALYTICS_API_URL")
+        # The API's service key, sent as a bearer token.
+        ANALYTICS_API_KEY = env.str("HPCS__PLUGIN_ANALYTICS_API_KEY")
 
 # ------------------------------------------------------------------------------
 # Plugin: departments

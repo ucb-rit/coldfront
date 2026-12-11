@@ -24,3 +24,30 @@ def user_can_view_analytics(user):
     if user.is_superuser or user.is_staff:
         return True
     return user.groups.filter(name="analytics_viewers").exists()
+
+
+def user_can_view_project_usage(user, project):
+    """Return True if user may see a project's usage: the same users who may
+    view the project itself (superusers, those who may view all projects,
+    and its active members)."""
+    if not user.is_authenticated:
+        return False
+    if user.is_superuser or user.has_perm("project.can_view_all_projects"):
+        return True
+    return project.projectuser_set.filter(
+        user=user, status__name__in=["Active", "Pending - Remove"]
+    ).exists()
+
+
+def user_can_view_project_member_usage(user, project):
+    """Return True if user may see a project's usage per member: superusers,
+    those who may view all projects, and its active PIs and managers."""
+    if not user.is_authenticated:
+        return False
+    if user.is_superuser or user.has_perm("project.can_view_all_projects"):
+        return True
+    return project.projectuser_set.filter(
+        user=user,
+        role__name__in=["Principal Investigator", "Manager"],
+        status__name="Active",
+    ).exists()

@@ -82,3 +82,46 @@ def superuser(db):
         email="admin@example.com",
         password="pass",
     )
+
+
+@pytest.fixture
+def usage_project(db):
+    """A project with an active PI, manager and user, a member pending
+    removal, a removed PI, and an outsider. Returns (project, users by role)."""
+    from coldfront.core.project.models import (
+        Project,
+        ProjectStatusChoice,
+        ProjectUser,
+        ProjectUserRoleChoice,
+        ProjectUserStatusChoice,
+    )
+
+    project = Project.objects.create(
+        name="pc_usage",
+        status=ProjectStatusChoice.objects.get(name="Active"),
+        title="pc_usage",
+        description="Description of pc_usage.",
+    )
+    members = {
+        "pi": ("Principal Investigator", "Active"),
+        "manager": ("Manager", "Active"),
+        "member": ("User", "Active"),
+        "leaving": ("User", "Pending - Remove"),
+        "former_pi": ("Principal Investigator", "Removed"),
+    }
+    users = {}
+    for username, (role, status) in members.items():
+        user = User.objects.create_user(
+            username=username, email=f"{username}@example.com", password="pass"
+        )
+        ProjectUser.objects.create(
+            project=project,
+            user=user,
+            role=ProjectUserRoleChoice.objects.get(name=role),
+            status=ProjectUserStatusChoice.objects.get(name=status),
+        )
+        users[username] = user
+    users["outsider"] = User.objects.create_user(
+        username="outsider", email="outsider@example.com", password="pass"
+    )
+    return project, users
