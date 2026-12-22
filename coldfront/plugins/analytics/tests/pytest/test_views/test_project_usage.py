@@ -135,7 +135,39 @@ class TestProjectUsageView:
         assert member["share"] == 100
         assert member["cpu_efficiency"] == 50
         assert member["time_use"] == 25
-        assert member["problem_pct"] == 20
+        assert (
+            member["failed_pct"],
+            member["timeout_pct"],
+            member["out_of_memory_pct"],
+        ) == (20, 0, 0)
+
+    @pytest.mark.parametrize("preempted, shown", [(0, False), (1, True)])
+    def test_preempted_column_only_when_a_member_was_preempted(
+        self, stub_api, usage_project, preempted, shown
+    ):
+        project, users = usage_project
+        row = {**_BY_USER["data"][0], "preempted": preempted}
+        stub_api.side_effect = lambda path, **params: (
+            {"data": [row]} if path.endswith("/by-user") else _MONTHLY
+        )
+        response = _get(users["pi"], project)
+        assert response.context["show_preempted"] is shown
+        # The monthly table always has the column; the member table only when shown.
+        headers = response.content.decode().count(
+            '<th class="text-right">Preempted</th>'
+        )
+        assert headers == (2 if shown else 1)
+
+    def test_small_nonzero_share_is_not_zero(self, stub_api, usage_project):
+        project, users = usage_project
+        row = {**_BY_USER["data"][0], "jobs": 500, "preempted": 1}
+        stub_api.side_effect = lambda path, **params: (
+            {"data": [row]} if path.endswith("/by-user") else _MONTHLY
+        )
+        response = _get(users["pi"], project)
+        [member] = response.context["members"]
+        assert member["preempted_pct"] == "<1"
+        assert member["timeout_pct"] == 0
 
     def test_api_unavailable_shows_message(self, stub_api, usage_project):
         project, users = usage_project

@@ -126,8 +126,10 @@
             <th class="text-right">Jobs</th>
             <th class="text-right">CPU efficiency</th>
             <th class="text-right">Time limit used</th>
-            <th class="text-right">Failed, timed out or out of memory</th>
-            <th class="text-right">Preempted</th>
+            <th class="text-right">Failed</th>
+            <th class="text-right">Timed out</th>
+            <th class="text-right">Out of memory</th>
+            {% if show_preempted %}<th class="text-right">Preempted</th>{% endif %}
             {% if service_units.members %}<th class="text-right">SUs used this period</th>{% endif %}
           </tr>
         </thead>
@@ -144,27 +146,39 @@
               {% endif %}
             </td>
             <td class="text-right">{% if m.time_use is None %}&ndash;{% else %}{{ m.time_use }}%{% endif %}</td>
-            <td class="text-right">
-              {% if m.problem_pct is None %}&ndash;{% else %}
-                {{ m.problem_pct }}%
-              {% endif %}
-            </td>
-            <td class="text-right">{{ m.preempted_pct }}%</td>
+            <td class="text-right">{% if m.failed_pct is None %}&ndash;{% else %}{{ m.failed_pct }}%{% endif %}</td>
+            <td class="text-right">{% if m.timeout_pct is None %}&ndash;{% else %}{{ m.timeout_pct }}%{% endif %}</td>
+            <td class="text-right">{% if m.out_of_memory_pct is None %}&ndash;{% else %}{{ m.out_of_memory_pct }}%{% endif %}</td>
+            {% if show_preempted %}<td class="text-right">{{ m.preempted_pct }}%</td>{% endif %}
             {% if service_units.members %}<td class="text-right">{% if m.service_units is None %}&ndash;{% else %}{{ m.service_units|floatformat:0|intcomma }}{% endif %}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    <p class="text-muted small mt-2 mb-0">
-      <strong>CPU efficiency:</strong> CPU time used by CPU-only jobs as a
-      share of the CPU time allocated to them; shown from
-      {{ member_efficiency_min_cpu_hours }} allocated CPU-hours.
-      <strong>Time limit used:</strong> the median completed job's run time
-      as a share of its requested time limit.
-      <strong>Failed, timed out or out of memory:</strong> as a share of jobs
-      that completed, failed, timed out or ran out of memory.
-    </p>
+    <ul class="list-unstyled text-muted small mt-2 mb-0">
+      <li>
+        <strong>CPU efficiency:</strong> CPU time used by CPU-only jobs as a
+        share of the CPU time allocated to them; &ndash; when the member's
+        CPU-only jobs were allocated under {{ member_efficiency_min_cpu_hours }}
+        CPU-hours, including none (e.g. GPU jobs only). CPU efficiency may be
+        low because jobs were allocated cores they didn't use, for example to
+        get more memory or a whole node.
+      </li>
+      <li>
+        <strong>Time limit used:</strong> the median completed job's run time
+        as a share of its requested time limit; &ndash; when the member had no
+        completed jobs.
+      </li>
+      <li>
+        <strong>Failed, Timed out, Out of memory:</strong> each as a share of
+        jobs that completed, failed, timed out or ran out of memory; &ndash;
+        when the member had none.
+      </li>
+      {% if show_preempted %}
+      <li><strong>Preempted:</strong> as a share of all the member's jobs.</li>
+      {% endif %}
+    </ul>
   </div>
 </div>
 {% endif %}

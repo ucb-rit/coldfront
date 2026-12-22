@@ -395,6 +395,13 @@ def _pct(part, whole):
     return round(100 * part / whole) if whole else 0
 
 
+def _share_pct(part, whole):
+    """A rounded percentage, or "<1" for a non-zero part that rounds to 0, so
+    a few jobs don't read as none."""
+    pct = _pct(part, whole)
+    return "<1" if part and not pct else pct
+
+
 class ProjectUsageView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
     """A project's measured usage and job outcomes and, for its PIs and
     managers, the same per member. Read from the analytics API.
@@ -480,16 +487,15 @@ class ProjectUsageView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                     row.get(f) or 0
                     for f in ("completed", "failed", "timeout", "out_of_memory")
                 )
-                problems = sum(
-                    row.get(f) or 0 for f in ("failed", "timeout", "out_of_memory")
-                )
                 members.append(
                     {
                         "name": names.get(row["username"], row["username"]),
                         "username": row["username"],
                         "jobs": row["jobs"],
                         "cpu_hours": row.get("cpu_hours") or 0,
-                        "share": _pct(row.get("cpu_hours") or 0, totals["cpu_hours"]),
+                        "share": _share_pct(
+                            row.get("cpu_hours") or 0, totals["cpu_hours"]
+                        ),
                         "cpu_efficiency": (
                             _pct(row.get("cpu_only_used_hours") or 0, alloc)
                             if alloc >= MEMBER_EFFICIENCY_MIN_CPU_HOURS
@@ -500,8 +506,19 @@ class ProjectUsageView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                             if row.get("median_time_efficiency") is not None
                             else None
                         ),
-                        "problem_pct": _pct(problems, finished) if finished else None,
-                        "preempted_pct": _pct(row.get("preempted") or 0, row["jobs"]),
+                        # Each as a share of jobs that completed, failed,
+                        # timed out or ran out of memory.
+                        **{
+                            f"{f}_pct": (
+                                _share_pct(row.get(f) or 0, finished)
+                                if finished
+                                else None
+                            )
+                            for f in ("failed", "timeout", "out_of_memory")
+                        },
+                        "preempted_pct": _share_pct(
+                            row.get("preempted") or 0, row["jobs"]
+                        ),
                         "service_units": service_units.get("members", {}).get(
                             row["username"]
                         ),
@@ -537,6 +554,9 @@ class ProjectUsageView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
             can_see_members=can_see_members,
             members=members,
             member_efficiency_min_cpu_hours=MEMBER_EFFICIENCY_MIN_CPU_HOURS,
+            # Preemption mostly affects condo jobs; the column shows only when
+            # a member had a job preempted.
+            show_preempted=any(row.get("preempted") for row in by_user["data"]),
             as_of=(
                 datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else None
             ),
