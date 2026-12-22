@@ -1,7 +1,6 @@
 ---
-# Configure Apache: write the WSGI virtualhost config, optionally update the
-# htpasswd file for /metrics basic auth, grant the web server read access to
-# the application directory, then reload Apache.
+# Configure Apache: write the WSGI virtualhost config, grant the web server
+# read access to the application directory, then reload Apache.
 # Called from playbook-deploy.yml on every deploy, after the django role.
 
 - name: Set apache_num_processes based on number of CPUs
@@ -19,19 +18,6 @@
     src: wsgi_conf_ssl.j2
     dest: /etc/httpd/conf.d/{{ wsgi_conf_file_name }}
   when: ssl_enabled
-
-- name: Create or update htpasswd file for /metrics basic authentication
-  community.general.htpasswd:
-    path: "{{ htpasswd_file }}"
-    name: "{{ metrics_htpasswd_user }}"
-    password: "{{ vault_metrics_htpasswd_password | default('') }}"
-    crypt_scheme: bcrypt
-    owner: "{{ app_user }}"
-    group: apache
-    mode: 0640
-  vars:
-    ansible_python_interpreter: /usr/libexec/platform-python
-  when: vault_metrics_htpasswd_password is defined and vault_metrics_htpasswd_password | length > 0
 
 # Grant Apache read access to the application directory. Runs after the django
 # role has installed deps and collected static files so new files are covered.

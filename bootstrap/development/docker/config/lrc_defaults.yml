@@ -33,5 +33,3 @@ center_login_guide: https://scienceit-docs.lbl.gov/hpc/accounts/loggingin/
 center_help_email: scienceithelp@lbl.gov
 
 email_subject_prefix: "[MyLRC-User-Portal]"
-
-prometheus_metric_namespace: mylrc

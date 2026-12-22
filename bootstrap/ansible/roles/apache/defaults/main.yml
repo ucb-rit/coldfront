@@ -28,15 +28,3 @@ ssl_certificate_chain_file: /etc/ssl/ssl_certification_chain.file
 # Zero or more space-separated IP ranges (CIDR) allowed to reach the REST API.
 # Empty string means no restriction.
 ip_range_with_api_access: ""
-
-#------------------------------------------------------------------------------
-# Metrics (/metrics endpoint)
-#------------------------------------------------------------------------------
-
-# IP ranges, in CIDR notation, from which /metrics is accessible.
-# If the list is empty, access is not restricted by IP.
-ip_range_with_metrics_access:
-  - 127.0.0.1/32
-
-htpasswd_file: /etc/httpd/.htpasswd
-metrics_htpasswd_user: prometheus
