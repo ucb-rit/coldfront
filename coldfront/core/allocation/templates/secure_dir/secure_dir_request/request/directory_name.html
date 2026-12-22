@@ -18,17 +18,13 @@
     <li>{{ breadcrumb_rdm_consultation }}</li>
   </ol>
 
-  <p>Please provide the name of the secure directory you are requesting.</p>
-
-  <p>
-    For example, to request the secure directories <em>{{ scratch_path }}/{{ directory_name_prefix }}example</em> and
-    <em>{{ groups_path }}/{{ directory_name_prefix }}example</em>, you would provide <strong>example</strong>.
-  </p>
-  <p>
-    Note that you will receive both a groups and a scratch secure directory upon approval of this request.
-    Both directories will have the same name on the cluster.
-  </p>
+  <p>Please provide a name for your secure directories. You will receive a groups directory and a scratch directory, both with this name.</p>
 
   {{ block.super }}
 
+{% endblock %}
+
+
+{% block javascript %}
+  {% include 'secure_dir/secure_dir_request/secure_dir_name_input_js.html' %}
 {% endblock %}

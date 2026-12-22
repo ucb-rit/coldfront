@@ -15,9 +15,7 @@ from coldfront.core.allocation.forms_.secure_dir_forms import (
     SecureDirRDMConsultationForm,
 )
 from coldfront.core.allocation.utils_.secure_dir_utils.new_directory import (
-    SECURE_DIRECTORY_NAME_PREFIX,
     SecureDirRequestRunner,
-    get_default_secure_dir_paths,
     is_project_eligible_for_secure_dirs,
 )
 from coldfront.core.project.models import Project
@@ -149,12 +147,6 @@ class SecureDirRequestWizard(
         context = super().get_context_data(form=form, **kwargs)
         current_step = int(self.steps.current)
         self._set_data_from_previous_steps(current_step, context)
-
-        groups_path, scratch_path = get_default_secure_dir_paths()
-        context["groups_path"] = groups_path
-        context["scratch_path"] = scratch_path
-        context["directory_name_prefix"] = SECURE_DIRECTORY_NAME_PREFIX
-
         return context
 
     def get_form_kwargs(self, step=None):

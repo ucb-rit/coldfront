@@ -1,0 +1,19 @@
+{% comment %}
+The template for SecureDirNameInput. Include secure_dir_name_input_js.html on
+the page to update the paths as the user types.
+
+The wrapper is marked invalid along with the input so that the field's error
+message, which follows the wrapper, is shown (see common.css).
+{% endcomment %}
+<div class="secure-dir-name{% if 'is-invalid' in widget.attrs.class %} is-invalid{% endif %}">
+  <div class="input-group">
+    <div class="input-group-prepend">
+      <span class="input-group-text">{{ widget.prefix }}</span>
+    </div>
+    {% include "django/forms/widgets/input.html" %}
+  </div>
+  <small class="form-text text-muted">
+    Groups directory: <code>{{ widget.groups_path_prefix }}<span class="secure-dir-name-preview">{{ widget.name_suffix|default:"&lt;name&gt;" }}</span></code><br>
+    Scratch directory: <code>{{ widget.scratch_path_prefix }}<span class="secure-dir-name-preview">{{ widget.name_suffix|default:"&lt;name&gt;" }}</span></code>
+  </small>
+</div>

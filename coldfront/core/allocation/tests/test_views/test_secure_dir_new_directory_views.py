@@ -1,5 +1,6 @@
 from decimal import Decimal
 from http import HTTPStatus
+import os
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -19,6 +20,10 @@ from coldfront.core.allocation.models import (
     AllocationAttributeType,
     SecureDirRequest,
     SecureDirRequestStatusChoice,
+)
+from coldfront.core.allocation.utils_.secure_dir_utils.new_directory import (
+    SECURE_DIRECTORY_NAME_PREFIX,
+    get_default_secure_dir_paths,
 )
 from coldfront.core.project.models import (
     Project,
@@ -269,6 +274,67 @@ class TestSecureDirRequestWizard(TestSecureDirRequestBase):
         for section in admin_email_body:
             self.assertIn(section, admin_message.body)
 
+    def _post_until_directory_name_step(self):
+        """Log in as a PI, POST the steps before the directory name step,
+        and return the response, which renders that step."""
+        pi_project_user_pk = ProjectUser.objects.get(
+            project=self.project1, user=self.pi0
+        ).pk
+        form_data = self.get_form_data(pi_project_user_pk)
+        self.client.login(username=self.pi0.username, password=self.password)
+        url = reverse(self.url, kwargs={"pk": self.project1.pk})
+        for data in form_data[:-1]:
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, HTTPStatus.OK)
+        return response, form_data[-1]
+
+    def test_directory_name_step_renders_prefix_and_paths(self):
+        """Test that the directory name step displays the prefix as fixed
+        text before a single-line input, and the resulting paths."""
+        response, _ = self._post_until_directory_name_step()
+        groups_path, scratch_path = get_default_secure_dir_paths()
+        self.assertContains(
+            response,
+            f'<span class="input-group-text">{SECURE_DIRECTORY_NAME_PREFIX}</span>',
+            html=True,
+        )
+        self.assertContains(response, 'type="text" name="3-directory_name"')
+        self.assertNotContains(response, "<textarea")
+        self.assertNotContains(response, "you would provide")
+        self.assertContains(
+            response,
+            "Please provide a name for your secure directories. You will receive "
+            "a groups directory and a scratch directory, both with this name.",
+        )
+        self.assertContains(response, "Directory name")
+        self.assertContains(
+            response, "Lowercase letters, numbers, and underscores (_) only."
+        )
+        for path in (groups_path, scratch_path):
+            self.assertContains(
+                response,
+                f"{os.path.join(path, SECURE_DIRECTORY_NAME_PREFIX)}"
+                f'<span class="secure-dir-name-preview">',
+            )
+
+    def test_invalid_directory_name_rejected(self):
+        """Test that an invalid directory name is rejected with an error,
+        and no request is created."""
+        _, directory_name_data = self._post_until_directory_name_step()
+        url = reverse(self.url, kwargs={"pk": self.project1.pk})
+        directory_name_data["3-directory_name"] = (
+            "test_dir Proposed group path: /global/home/groups/p2p3/test_dir"
+        )
+        response = self.client.post(url, directory_name_data)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertContains(
+            response, "Enter a name using only lowercase letters, numbers"
+        )
+        # common.css only shows the error if the input's wrapper is invalid.
+        self.assertContains(response, 'class="secure-dir-name is-invalid"')
+        self.assertEqual(SecureDirRequest.objects.count(), 0)
+
 
 class TestSecureDirRequestListView(TestSecureDirRequestBase):
     """A class for testing SecureDirRequestListView"""
@@ -458,7 +524,7 @@ class TestSecureDirRequestDetailView(TestSecureDirRequestBase):
     def test_post_request_creates_allocations(self):
         """Test that a POST request creates the correct allocations."""
         self.client.login(username=self.admin.username, password=self.password)
-        response = self.client.post(self.url0, {})
+        self.client.post(self.url0, {})
 
         # Test that the groups directory is created correctly.
         groups_p2p3_directory = Resource.objects.get(name="Groups P2/P3 Directory")
@@ -908,3 +974,107 @@ class TestSecureDirRequestReviewSetupView(TestSecureDirRequestBase):
         # Test that the correct justification is sent in the email to PIs.
         for email in mail.outbox:
             self.assertIn(data["justification"], email.body)
+
+    def test_get_renders_name_without_prefix(self):
+        """Test that the page displays the prefix as fixed text, the
+        current name without the prefix in the input, and the resulting
+        paths."""
+        self.request0.directory_name = f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir"
+        self.request0.save()
+        self.client.login(username=self.admin.username, password=self.password)
+        response = self.client.get(self.url)
+
+        groups_path, scratch_path = get_default_secure_dir_paths()
+        self.assertContains(
+            response,
+            f'<span class="input-group-text">{SECURE_DIRECTORY_NAME_PREFIX}</span>',
+            html=True,
+        )
+        self.assertContains(
+            response, 'type="text" name="directory_name" value="test_dir"'
+        )
+        self.assertContains(response, "Directory name")
+        self.assertContains(
+            response,
+            "Lowercase letters, numbers, and underscores (_) only. Leave blank to "
+            "keep the current name.",
+        )
+        for path in (groups_path, scratch_path):
+            self.assertContains(
+                response,
+                f"{os.path.join(path, SECURE_DIRECTORY_NAME_PREFIX)}"
+                f'<span class="secure-dir-name-preview">test_dir</span>',
+            )
+
+    def test_blank_directory_name_keeps_existing_name(self):
+        """Test that leaving the directory name blank keeps the existing
+        name."""
+        self.request0.directory_name = f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir"
+        self.request0.save()
+        self.client.login(username=self.admin.username, password=self.password)
+        data = {
+            "status": "Completed",
+            "directory_name": "  ",
+            "justification": "This is a test setup justification.",
+        }
+        response = self.client.post(self.url, data)
+
+        self.request0.refresh_from_db()
+        self.assertRedirects(response, self.success_url)
+        self.assertEqual(
+            self.request0.directory_name, f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir"
+        )
+        self.assertEqual(self.request0.state["setup"]["status"], "Completed")
+
+    def test_resaving_invalid_existing_name_rejected(self):
+        """Test that submitting an existing invalid name unchanged is
+        rejected, and the request is not updated."""
+        invalid_name = (
+            f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir Proposed group path: "
+            f"/global/home/groups/p2p3/test_dir"
+        )
+        self.request0.directory_name = invalid_name
+        self.request0.save()
+        self.client.login(username=self.admin.username, password=self.password)
+        data = {
+            "status": "Completed",
+            "directory_name": invalid_name.removeprefix(SECURE_DIRECTORY_NAME_PREFIX),
+            "justification": "This is a test setup justification.",
+        }
+        response = self.client.post(self.url, data)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertContains(
+            response, "Enter a name using only lowercase letters, numbers"
+        )
+        self.request0.refresh_from_db()
+        self.assertEqual(self.request0.directory_name, invalid_name)
+        self.assertEqual(self.request0.state["setup"]["status"], "Pending")
+
+    def test_prefixed_name_rejected_and_shown_as_typed(self):
+        """Test that a name submitted with the prefix is rejected, and
+        that the input shows it exactly as typed."""
+        self.request0.directory_name = f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir"
+        self.request0.save()
+        self.client.login(username=self.admin.username, password=self.password)
+        typed = f"{SECURE_DIRECTORY_NAME_PREFIX}new_dir"
+        data = {
+            "status": "Completed",
+            "directory_name": typed,
+            "justification": "This is a test setup justification.",
+        }
+        response = self.client.post(self.url, data)
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            response.context["form"].errors["directory_name"],
+            [
+                f"Do not include the {SECURE_DIRECTORY_NAME_PREFIX} prefix. It is "
+                f"added automatically."
+            ],
+        )
+        self.assertContains(response, f'name="directory_name" value="{typed}"')
+        self.request0.refresh_from_db()
+        self.assertEqual(
+            self.request0.directory_name, f"{SECURE_DIRECTORY_NAME_PREFIX}test_dir"
+        )

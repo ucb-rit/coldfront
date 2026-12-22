@@ -40,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 # All project-specific secure subdirectories begin with the following prefix.
 SECURE_DIRECTORY_NAME_PREFIX = "pl1_"
+# The allowed lengths of the part of the name after the prefix.
+SECURE_DIRECTORY_NAME_MIN_LENGTH = 3
+SECURE_DIRECTORY_NAME_MAX_LENGTH = 32
 
 
 def create_secure_directory(project, subdirectory_name, scratch_or_groups):
@@ -94,7 +97,7 @@ def create_secure_directory(project, subdirectory_name, scratch_or_groups):
         name="Cluster Directory Access"
     )
 
-    p2p3_subdirectory = AllocationAttribute.objects.create(
+    AllocationAttribute.objects.create(
         allocation_attribute_type=allocation_attribute_type,
         allocation=allocation,
         value=os.path.join(p2p3_path.value, subdirectory_name),
@@ -619,7 +622,7 @@ def is_secure_directory_name_suffix_available(
     neither in use by an existing secure directory nor in use by a
     pending request for a new secure directory, with the possible
     exception of the request with the given primary key from which it
-    came.
+    came. Names are compared case-insensitively.
 
     Parameters:
         - proposed_directory_name_suffix (str): The name of the proposed
@@ -644,7 +647,7 @@ def is_secure_directory_name_suffix_available(
     for directory_path in existing_secure_directory_paths:
         directory_name = os.path.basename(directory_path)
         directory_name_suffix = get_directory_name_suffix(directory_name)
-        unavailable_name_suffixes.add(directory_name_suffix)
+        unavailable_name_suffixes.add(directory_name_suffix.lower())
     pending_requested_directory_names = list(
         SecureDirRequest.objects.exclude(status__name="Denied")
         .exclude(pk=exclude_request_pk)
@@ -652,9 +655,9 @@ def is_secure_directory_name_suffix_available(
     )
     for directory_name in pending_requested_directory_names:
         directory_name_suffix = get_directory_name_suffix(directory_name)
-        unavailable_name_suffixes.add(directory_name_suffix)
+        unavailable_name_suffixes.add(directory_name_suffix.lower())
 
-    return proposed_directory_name_suffix not in unavailable_name_suffixes
+    return proposed_directory_name_suffix.lower() not in unavailable_name_suffixes
 
 
 def send_secure_directory_request_ready_for_processing_email(request_obj):
