@@ -1,8 +1,14 @@
+import os
+import re
+
 from django import forms
 from django.core.validators import MinLengthValidator
 
 from coldfront.core.allocation.utils_.secure_dir_utils.new_directory import (
+    SECURE_DIRECTORY_NAME_MAX_LENGTH,
+    SECURE_DIRECTORY_NAME_MIN_LENGTH,
     SECURE_DIRECTORY_NAME_PREFIX,
+    get_default_secure_dir_paths,
     is_secure_directory_name_suffix_available,
 )
 from coldfront.core.project.models import (
@@ -12,18 +18,74 @@ from coldfront.core.project.models import (
 )
 
 
+class SecureDirNameInput(forms.TextInput):
+    """A text input for the part of a secure directory name after
+    SECURE_DIRECTORY_NAME_PREFIX, which is displayed as fixed text before
+    it. Below it, display the resulting Groups and Scratch paths."""
+
+    template_name = "secure_dir/secure_dir_request/secure_dir_name_input.html"
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        groups_path, scratch_path = get_default_secure_dir_paths()
+        context["widget"].update(
+            {
+                "prefix": SECURE_DIRECTORY_NAME_PREFIX,
+                "groups_path_prefix": os.path.join(
+                    groups_path, SECURE_DIRECTORY_NAME_PREFIX
+                ),
+                "scratch_path_prefix": os.path.join(
+                    scratch_path, SECURE_DIRECTORY_NAME_PREFIX
+                ),
+                "name_suffix": (context["widget"]["value"] or "").strip(),
+            }
+        )
+        return context
+
+
 class SecureDirNameField(forms.CharField):
+    widget = SecureDirNameInput
+
     def __init__(self, *args, **kwargs):
         self.exclude_request_pk = kwargs.pop("exclude_request_pk", None)
         super().__init__(*args, **kwargs)
 
-    def clean(self, directory_name):
-        # If the user does not provide the prefix, prepend it.
-        if not directory_name.startswith(SECURE_DIRECTORY_NAME_PREFIX):
-            directory_name = f"{SECURE_DIRECTORY_NAME_PREFIX}{directory_name}"
+    def clean(self, value):
+        """Given the part of the name after SECURE_DIRECTORY_NAME_PREFIX,
+        return the full, prefixed name, or the empty string if the field
+        is blank and not required."""
+        # Strip whitespace and enforce required.
+        directory_name_suffix = super().clean(value)
+        if not directory_name_suffix:
+            return directory_name_suffix
+        # The prefix is displayed before the input, so reject it in any case.
+        if directory_name_suffix.lower().startswith(
+            SECURE_DIRECTORY_NAME_PREFIX.lower()
+        ):
+            raise forms.ValidationError(
+                f"Do not include the {SECURE_DIRECTORY_NAME_PREFIX} prefix. It is "
+                f"added automatically."
+            )
+        if not re.fullmatch(r"[a-z0-9_]+", directory_name_suffix):
+            raise forms.ValidationError(
+                "Enter a name using only lowercase letters, numbers, and "
+                "underscores (_)."
+            )
+        # Check lengths here, rather than with validators, so that the
+        # checks above take precedence.
+        if len(directory_name_suffix) < SECURE_DIRECTORY_NAME_MIN_LENGTH:
+            raise forms.ValidationError(
+                f"Enter a name of at least {SECURE_DIRECTORY_NAME_MIN_LENGTH} "
+                f"characters."
+            )
+        if len(directory_name_suffix) > SECURE_DIRECTORY_NAME_MAX_LENGTH:
+            raise forms.ValidationError(
+                f"Enter a name of at most {SECURE_DIRECTORY_NAME_MAX_LENGTH} "
+                f"characters."
+            )
+        directory_name = f"{SECURE_DIRECTORY_NAME_PREFIX}{directory_name_suffix}"
         # If the directory name (sans the prefix) is not unique, raise an error.
         # Optionally exclude the request the name is associated with.
-        directory_name_suffix = directory_name[len(SECURE_DIRECTORY_NAME_PREFIX) :]
         if not is_secure_directory_name_suffix_available(
             directory_name_suffix, exclude_request_pk=self.exclude_request_pk
         ):
@@ -148,12 +210,9 @@ class SecureDirRDMConsultationForm(forms.Form):
 
 class SecureDirDirectoryNamesForm(forms.Form):
     directory_name = SecureDirNameField(
-        help_text=(
-            "Provide the name of the requested secure directory on the cluster."
-        ),
-        label="Subdirectory Name",
+        help_text="Lowercase letters, numbers, and underscores (_) only.",
+        label="Directory name",
         required=True,
-        widget=forms.Textarea(attrs={"rows": 1}),
     )
 
 
@@ -190,12 +249,15 @@ class SecureDirSetupForm(forms.Form):
         dir_name = kwargs.pop("dir_name", None)
         super().__init__(*args, **kwargs)
 
+        # Leaving the field blank keeps the existing name.
         self.fields["directory_name"] = SecureDirNameField(
-            help_text="Edit the provided directory name if necessary.",
-            initial=dir_name,
-            label="Subdirectory Name",
+            help_text=(
+                "Lowercase letters, numbers, and underscores (_) only. Leave "
+                "blank to keep the current name."
+            ),
+            initial=(dir_name or "").removeprefix(SECURE_DIRECTORY_NAME_PREFIX),
+            label="Directory name",
             required=False,
-            widget=forms.Textarea(attrs={"rows": 1}),
             exclude_request_pk=self.request_pk,
         )
 

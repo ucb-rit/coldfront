@@ -1,0 +1,10 @@
+<script>
+  // Update the paths displayed by SecureDirNameInput as the user types.
+  $('.secure-dir-name').each(function () {
+    var $wrapper = $(this);
+    $wrapper.find('input').on('input', function () {
+      var name = $.trim($(this).val());
+      $wrapper.find('.secure-dir-name-preview').text(name || '<name>');
+    });
+  });
+</script>

@@ -208,3 +208,9 @@ a {
 .card-hover:hover {
     background-color: rgba(0, 0, 0, 0.075);
 }
+
+/* Bootstrap 4.3 only shows a field's error after an invalid .form-control.
+SecureDirNameInput nests its input, so show the error after its wrapper. */
+.secure-dir-name.is-invalid ~ .invalid-feedback {
+    display: block;
+}
