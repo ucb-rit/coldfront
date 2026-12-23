@@ -14,7 +14,7 @@ from django.forms import formset_factory
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse, reverse_lazy
-from django.utils.html import format_html, mark_safe
+from django.utils.html import mark_safe
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
@@ -889,9 +889,7 @@ class AllocationCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
         ):
             form.add_error(
                 None,
-                format_html(
-                    'You need to create an account name. Create it by clicking the link under the "Allocation account" field.'
-                ),
+                'You need to create an account name. Create it by clicking the link under the "Allocation account" field.',
             )
             return self.form_invalid(form)
 
