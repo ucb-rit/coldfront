@@ -14,7 +14,7 @@ from django.forms import formset_factory
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse, reverse_lazy
-from django.utils.html import format_html, mark_safe
+from django.utils.html import mark_safe
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
@@ -154,12 +154,11 @@ class AllocationDetailView(LoginRequiredMixin, UserPassesTestMixin, TemplateView
                 if hasattr(attribute, "allocationattributeusage")
             ]
 
-            attributes = [
-                attribute
-                for attribute in allocation_obj.allocationattribute_set.all().order_by(
+            attributes = list(
+                allocation_obj.allocationattribute_set.all().order_by(
                     "allocation_attribute_type__name"
                 )
-            ]
+            )
 
         else:
             attributes_with_usage = [
@@ -170,12 +169,11 @@ class AllocationDetailView(LoginRequiredMixin, UserPassesTestMixin, TemplateView
                 if hasattr(attribute, "allocationattributeusage")
             ]
 
-            attributes = [
-                attribute
-                for attribute in allocation_obj.allocationattribute_set.filter(
+            attributes = list(
+                allocation_obj.allocationattribute_set.filter(
                     allocation_attribute_type__is_private=False
                 )
-            ]
+            )
         guage_data = []
         invalid_attributes = []
         for attribute in attributes_with_usage:
@@ -745,7 +743,7 @@ class AllocationListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
         if order_by:
             direction = self.request.GET.get("direction")
             filter_parameters_with_order_by = (
-                filter_parameters + "order_by=%s&direction=%s&" % (order_by, direction)
+                filter_parameters + f"order_by={order_by}&direction={direction}&"
             )
         else:
             filter_parameters_with_order_by = filter_parameters
@@ -891,9 +889,7 @@ class AllocationCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
         ):
             form.add_error(
                 None,
-                format_html(
-                    'You need to create an account name. Create it by clicking the link under the "Allocation account" field.'
-                ),
+                'You need to create an account name. Create it by clicking the link under the "Allocation account" field.',
             )
             return self.form_invalid(form)
 
@@ -944,7 +940,7 @@ class AllocationCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
             name="Active"
         )
         for user in users:
-            allocation_user_obj = AllocationUser.objects.create(
+            AllocationUser.objects.create(
                 allocation=allocation_obj,
                 user=user,
                 status=allocation_user_active_status,
@@ -986,7 +982,7 @@ class AllocationAddUsersView(LoginRequiredMixin, UserPassesTestMixin, TemplateVi
         if self.request.user.is_superuser:
             return True
 
-        allocation_obj = get_object_or_404(Allocation, pk=self.kwargs.get("pk"))
+        get_object_or_404(Allocation, pk=self.kwargs.get("pk"))
 
         messages.error(
             self.request, "You do not have permission to add users to the allocation."
@@ -1125,7 +1121,7 @@ class AllocationRemoveUsersView(LoginRequiredMixin, UserPassesTestMixin, Templat
         if self.request.user.is_superuser:
             return True
 
-        allocation_obj = get_object_or_404(Allocation, pk=self.kwargs.get("pk"))
+        get_object_or_404(Allocation, pk=self.kwargs.get("pk"))
 
         messages.error(
             self.request, "You do not have permission to remove users from allocation."
