@@ -140,6 +140,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/coldfront-setup
 
+      # System checks and migration drift don't depend on the test group, so
+      # run them once. Neither is exercised by the tests themselves.
+      - name: Run Django system checks and check for missing migrations
+        if: matrix.group == 1
+        run: |
+          source ~/venv/bin/activate
+          export django_secret_key=`openssl rand -base64 64`
+          python manage.py check --fail-level WARNING
+          python manage.py makemigrations --check --dry-run
+
       - name: Run tests
         run: |
           source ~/venv/bin/activate
