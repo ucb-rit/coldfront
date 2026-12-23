@@ -70,7 +70,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install ruff
-        run: pip install ruff==0.17.6
+        run: pip install ruff==0.17.8
 
       - name: Check formatting
         run: ruff format --check coldfront/
